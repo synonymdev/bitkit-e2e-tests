@@ -1,0 +1,57 @@
+name: iOS Appium logger smoke (PR 323)
+
+on:
+  push:
+    branches: [codex/ios-appium-log-smoke-323]
+    paths:
+      - .github/workflows/ios-appium-logger-launcher.yml
+      - .github/smoke/ios-appium-log-launcher.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-26
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: e2e smoke checkout
+    env:
+      PLATFORM: ios
+      ATTEMPT: '2'
+      PR_REVISION: 603ed351003257aece7a5dec45380d98b301d030
+      FORCE_COLOR: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 4
+          path: e2e smoke checkout
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install pinned dependencies
+        run: npm ci
+      - name: Check Appium warnings and errors on a hosted Mac
+        run: |
+          set -euo pipefail
+          echo "PR revision: $PR_REVISION"
+          git diff --exit-code "$PR_REVISION" HEAD -- wdio.conf.ts
+          mkdir -p artifacts
+          cp .github/smoke/ios-appium-log-launcher.mjs .ios-appium-log-launcher.mjs
+          APPIUM_HOME="$PWD" node --import tsx ./.ios-appium-log-launcher.mjs 2>&1 | tee artifacts/wdio-console.log
+          grep -F 'WARN webdriver: smoke-webdriver-warning' artifacts/wdio-console.log
+          grep -F 'iosLogSmokeUnrecognized' artifacts/attempt-2/appium.log
+          grep -F 'processArguments.args must be an array of strings' artifacts/attempt-2/appium.log
+          if grep -F 'WARN @wdio/appium-service:' artifacts/wdio-console.log; then
+            echo 'Unexpected Appium service warning in the workflow console'
+            exit 1
+          fi
+      - name: Upload smoke logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-appium-logger-smoke
+          path: e2e smoke checkout/artifacts/
+          retention-days: 7

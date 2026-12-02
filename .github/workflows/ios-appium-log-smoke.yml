@@ -3,6 +3,10 @@ name: iOS Appium log smoke (PR 323)
 on:
   push:
     branches: [codex/ios-appium-log-smoke-323]
+    paths:
+      - .github/smoke/ios-appium-log.conf.ts
+      - .github/smoke/ios-appium-log.e2e.ts
+      - wdio.conf.ts
 
 permissions:
   contents: read
