@@ -6,10 +6,10 @@ import { iosDiagnostics } from './test/helpers/ios-diagnostics';
 
 const appiumPort = Number(process.env.APPIUM_PORT ?? '4723');
 const isAndroid = process.env.PLATFORM === 'android';
+// Appium runs from the E2E checkout. A relative path avoids WDIO quoting spaces in the checkout path.
 const iosCILogFile =
   !isAndroid && process.env.CI === 'true'
     ? path.join(
-        __dirname,
         'artifacts',
         process.env.ATTEMPT ? `attempt-${process.env.ATTEMPT}` : '',
         'appium.log'
