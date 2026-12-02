@@ -1,0 +1,72 @@
+name: iOS Appium log smoke (PR 323)
+
+on:
+  push:
+    branches: [codex/ios-appium-log-smoke-323]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      PLATFORM: ios
+      ATTEMPT: '1'
+      TERM: dumb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install pinned dependencies
+        run: npm ci
+      - name: Boot iOS simulator
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list -j devices available | jq -cer '
+            .devices | to_entries | sort_by(.key) | reverse
+            | map(select(.key | contains(".iOS-"))) | first
+            | .key as $runtime
+            | (.value | map(select(.name == "iPhone 17")) | first)
+            | select(.) | . + {os: ($runtime | split(".iOS-")[1] | gsub("-"; "."))}
+          ')
+          name=$(jq -r .name <<< "$device")
+          udid=$(jq -r .udid <<< "$device")
+          version=$(jq -r .os <<< "$device")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          {
+            echo "SIMULATOR_NAME=$name"
+            echo "SIMULATOR_UDID=$udid"
+            echo "SIMULATOR_OS_VERSION=$version"
+          } >> "$GITHUB_ENV"
+      - name: Exercise WDIO and XCUITest log routing
+        run: |
+          set -euo pipefail
+          git log -2 --format='%h %s'
+          mkdir -p artifacts
+          cp .github/smoke/ios-appium-log.conf.ts wdio.smoke.conf.ts
+          mkdir -p artifacts/attempt-1
+          ./node_modules/.bin/wdio run ./wdio.smoke.conf.ts 2>&1 | tee artifacts/wdio-console.log
+          grep -E 'WARN webdriver:.*smoke-webdriver-warning' artifacts/wdio-console.log
+          grep -F 'iosLogSmokeUnrecognized' artifacts/attempt-1/appium.log
+          if grep -F 'WARN @wdio/appium-service:' artifacts/wdio-console.log; then
+            echo 'Unexpected Appium service warning in the workflow console'
+            exit 1
+          fi
+          if grep -F 'Appium REST http interface listener started' artifacts/attempt-1/appium.log; then
+            echo 'Unexpected Appium info message in the warnings file'
+            exit 1
+          fi
+          wc -l artifacts/wdio-console.log artifacts/attempt-1/appium.log
+      - name: Upload smoke logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-appium-log-smoke
+          path: artifacts/
+          retention-days: 7
