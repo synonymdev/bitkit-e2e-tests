@@ -53,6 +53,19 @@ export async function launchFreshApp(relaunchWaitMs = 3000) {
 }
 
 /**
+ * Installs the app the way the session's first install does: on Android with its runtime permissions granted
+ * (`autoGrantPermissions` covers only that first install), so system permission dialogs such as Receive's
+ * Nearby devices request don't cover the screen under test.
+ */
+async function installAppGrantingPermissions(appPath: string) {
+  if (driver.isAndroid) {
+    await driver.execute('mobile: installApp', { appPath, grantPermissions: true });
+  } else {
+    await driver.installApp(appPath);
+  }
+}
+
+/**
  * Uninstalls and reinstalls the app (like Detox `launchApp({ delete: true })`)
  */
 export async function reinstallApp() {
@@ -63,7 +76,7 @@ export async function reinstallApp() {
   if (driver.isIOS) await iosDiagnostics.beforeReset();
   await driver.removeApp(appId);
   resetBootedIOSKeychain();
-  await driver.installApp(appPath);
+  await installAppGrantingPermissions(appPath);
   grantIOSCameraPermission(appId);
   await driver.activateApp(appId);
 }
@@ -98,7 +111,7 @@ export async function reinstallAppFromPath(
   if (driver.isIOS) await iosDiagnostics.beforeReset();
   await driver.removeApp(appId);
   resetBootedIOSKeychain({ strict: strictKeychainReset });
-  await driver.installApp(appPath);
+  await installAppGrantingPermissions(appPath);
   grantIOSCameraPermission(appId);
   await driver.activateApp(appId);
 }

@@ -771,11 +771,16 @@ export async function handleAndroidAlert(
   button: string = 'permission_allow_button'
 ): Promise<void> {
   if (driver.isAndroid) {
-    // Android: system permission dialog is handled via UiSelector
+    // Android: system permission dialog is handled via UiSelector.
+    // Probe briefly: after a reinstall the permissions are pre-granted, so the dialog never shows.
     try {
-      await tap(`com.android.permissioncontroller:id/${button}`);
-    } catch (err) {
-      console.warn('⚠ Could not find or tap Android App Notification alert allow button:', err);
+      const allowButton = await elementById(`com.android.permissioncontroller:id/${button}`);
+      await allowButton.waitForDisplayed({ timeout: 5_000 });
+      await sleep(200);
+      await allowButton.click();
+      await sleep(100);
+    } catch {
+      console.info(`ℹ No Android permission dialog (${button}); permission already granted`);
     }
   }
 }
