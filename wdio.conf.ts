@@ -190,8 +190,8 @@ export const config: WebdriverIO.Config = {
       {
         args: {
           port: appiumPort,
-          // Keep the startup message on stdout for WDIO and archive server warnings and errors.
-          ...(iosCILogFile ? { log: iosCILogFile, logLevel: 'info:warn' } : {}),
+          // Keep the startup message on stdout for WDIO and retain Appium's session diagnostics.
+          ...(iosCILogFile ? { log: iosCILogFile, logLevel: 'info:info' } : {}),
         },
       },
     ],

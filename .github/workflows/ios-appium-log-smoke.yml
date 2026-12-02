@@ -6,7 +6,6 @@ on:
     paths:
       - .github/smoke/ios-appium-log.conf.ts
       - .github/smoke/ios-appium-log.e2e.ts
-      - wdio.conf.ts
 
 permissions:
   contents: read

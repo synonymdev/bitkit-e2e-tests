@@ -35,7 +35,8 @@ try {
     const file = await fs.readFile(logfile, 'utf8');
     if (file.includes(marker)) {
       assert.match(file, /iosLogSmokeUnrecognized/);
-      assert.doesNotMatch(file, /Appium REST http interface listener started/);
+      assert.match(file, /Appium REST http interface listener started/);
+      assert.match(file, /\[HTTP\] --> POST \/session/);
       logger('webdriver').warn('smoke-webdriver-warning');
       break;
     }
