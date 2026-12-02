@@ -43,21 +43,26 @@ function homeScreen({
   sparkFlipAt = Infinity,
   sparkFlipsOnTap = false,
   sparkTapRejects = false,
+  backupAt = Infinity,
+  backupTapRejects = false,
 } = {}) {
   let elapsed = 0;
   let dismissed = false;
   let sparkDismissed = false;
   let sparkFlipped = false;
+  let backupDismissed = false;
   const clicks: string[] = [];
   const introVisible = () => (!dismissed || elapsed >= reappearsAt) && elapsed >= introAt;
   const sparkVisible = () => !sparkDismissed && elapsed >= sparkAt;
+  const backupVisible = () => !backupDismissed && elapsed >= backupAt;
   // The Update Spending Balance modal leaves its quote state for the too-large state once the quote fails.
   const sparkButton = () =>
     sparkFlipped || elapsed >= sparkFlipAt ? 'UpdateSpendingBalanceDismiss' : sparkId;
   const visible = (id: string) => {
     if (SPARK_IDS.has(id)) return sparkVisible() && id === sparkButton();
-    if (id.startsWith('UsdtIntro')) return introVisible() && !sparkVisible();
-    return elapsed >= homeAt && !introVisible() && !sparkVisible();
+    if (id === 'BackupIntroViewCancel') return backupVisible();
+    if (id.startsWith('UsdtIntro')) return introVisible() && !sparkVisible() && !backupVisible();
+    return elapsed >= homeAt && !introVisible() && !sparkVisible() && !backupVisible();
   };
   const waitUntil = async (
     probe: () => Promise<boolean>,
@@ -91,6 +96,10 @@ function homeScreen({
       click: async () => {
         assert.ok(visible(id), `${id} must be visible when tapped`);
         clicks.push(id);
+        if (id === 'BackupIntroViewCancel') {
+          if (backupTapRejects) throw new Error('Backup Later click failed');
+          backupDismissed = true;
+        }
         if (SPARK_IDS.has(id)) {
           if (sparkTapRejects && !sparkFlipped) {
             sparkFlipped = true;
@@ -304,4 +313,51 @@ for (const isAndroid of [true, false]) {
     assert.equal(screen.elapsed, 0);
     assert.deepEqual(screen.clicks, []);
   });
+
+  for (const scenario of [
+    { name: 'reaches Home without a backup prompt', clicks: [] },
+    { name: 'defers backup already covering Home', backupAt: 0, clicks: ['BackupIntroViewCancel'] },
+    {
+      name: 'defers backup appearing after the balance is first ready',
+      backupAt: 2_000,
+      clicks: ['BackupIntroViewCancel'],
+    },
+    {
+      name: 'still handles USDT when it follows the backup prompt',
+      backupAt: 0,
+      introAt: 0,
+      clicks: ['BackupIntroViewCancel', 'UsdtIntroDecline'],
+    },
+    {
+      name: 'reports a failed Later tap without retrying it',
+      backupAt: 2_000,
+      backupTapRejects: true,
+      error: /Backup Later click failed/,
+      clicks: ['BackupIntroViewCancel'],
+    },
+    {
+      name: 'still requires a matching balance after deferring backup',
+      backupAt: 2_000,
+      balanceAt: Infinity,
+      error: /Migration balances did not recover/,
+      clicks: ['BackupIntroViewCancel'],
+    },
+  ]) {
+    test(`${platform}: ${scenario.name}`, async (t) => {
+      const previous = { browser: globalThis.browser, driver: globalThis.driver, $: globalThis.$ };
+      const screen = homeScreen(scenario);
+      Object.assign(globalThis, { browser: screen.browser, $: screen.$, driver: { isAndroid } });
+      t.after(() => Object.assign(globalThis, previous));
+      t.mock.method(Date, 'now', () => screen.elapsed);
+
+      const ready = waitForWalletHomeCondition(async () => (await screen.readBalance()) === 9000, {
+        deferBackup: true,
+        timeout: 10_000,
+        timeoutMsg: 'Migration balances did not recover',
+      });
+      if (scenario.error) await assert.rejects(ready, scenario.error);
+      else await ready;
+      assert.deepEqual(screen.clicks, scenario.clicks);
+    });
+  }
 }
