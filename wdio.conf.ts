@@ -6,6 +6,15 @@ import { iosDiagnostics } from './test/helpers/ios-diagnostics';
 
 const appiumPort = Number(process.env.APPIUM_PORT ?? '4723');
 const isAndroid = process.env.PLATFORM === 'android';
+const iosCILogFile =
+  !isAndroid && process.env.CI === 'true'
+    ? path.join(
+        __dirname,
+        'artifacts',
+        process.env.ATTEMPT ? `attempt-${process.env.ATTEMPT}` : '',
+        'appium.log'
+      )
+    : undefined;
 const androidUdid = process.env.ANDROID_UDID;
 const androidDeviceName = process.env.ANDROID_DEVICE_NAME || 'Pixel_6';
 const androidPlatformVersion = process.env.ANDROID_PLATFORM_VERSION || '13.0';
@@ -133,6 +142,8 @@ export const config: WebdriverIO.Config = {
   //
   // Level of logging verbosity: trace | debug | info | warn | error | silent
   logLevel: 'warn',
+  // The Appium service promotes the entire stderr stream to WARN, including XCTest tracing.
+  ...(iosCILogFile ? { logLevels: { '@wdio/appium-service': 'error' } } : {}),
   //
   // Set specific log levels per logger
   // loggers:
@@ -173,7 +184,18 @@ export const config: WebdriverIO.Config = {
   // Services take over a specific job you don't want to take care of. They enhance
   // your test setup with almost no effort. Unlike plugins, they don't add new
   // commands. Instead, they hook themselves up into the test process.
-  services: [['appium', { args: { port: appiumPort } }]],
+  services: [
+    [
+      'appium',
+      {
+        args: {
+          port: appiumPort,
+          // Keep the startup message on stdout for WDIO and archive server warnings and errors.
+          ...(iosCILogFile ? { log: iosCILogFile, logLevel: 'info:warn' } : {}),
+        },
+      },
+    ],
+  ],
 
   // Framework you want to run your specs with.
   // The following are supported: Mocha, Jasmine, and Cucumber
