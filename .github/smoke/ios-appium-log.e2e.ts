@@ -7,5 +7,9 @@ describe('iOS Appium log smoke', () => {
     const source = await browser.getPageSource();
     assert.match(source, /XCUIElementTypeApplication/);
     logger('webdriver').warn('smoke-webdriver-warning');
+    await assert.rejects(
+      () => browser.pullFile('ios-appium-log-smoke-missing.txt'),
+      /does not exist/
+    );
   });
 });

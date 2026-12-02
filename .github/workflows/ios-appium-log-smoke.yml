@@ -10,15 +10,26 @@ permissions:
 jobs:
   smoke:
     runs-on: macos-26
-    timeout-minutes: 18
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: e2e smoke checkout
     env:
       PLATFORM: ios
       ATTEMPT: '1'
       TERM: dumb
+      FORCE_COLOR: '0'
+      SIMULATOR_NAME: iPhone 17
+      SIMULATOR_OS_VERSION: '26.5'
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
+          path: e2e smoke checkout
           persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -27,33 +38,25 @@ jobs:
       - name: Boot iOS simulator
         run: |
           set -euo pipefail
-          device=$(xcrun simctl list -j devices available | jq -cer '
-            .devices | to_entries | sort_by(.key) | reverse
-            | map(select(.key | contains(".iOS-"))) | first
-            | .key as $runtime
-            | (.value | map(select(.name == "iPhone 17")) | first)
-            | select(.) | . + {os: ($runtime | split(".iOS-")[1] | gsub("-"; "."))}
+          udid=$(xcrun simctl list -j devices available | jq -er '
+            .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"]
+            | map(select(.name == env.SIMULATOR_NAME)) | first.udid
           ')
-          name=$(jq -r .name <<< "$device")
-          udid=$(jq -r .udid <<< "$device")
-          version=$(jq -r .os <<< "$device")
+          xcodebuild -version
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          {
-            echo "SIMULATOR_NAME=$name"
-            echo "SIMULATOR_UDID=$udid"
-            echo "SIMULATOR_OS_VERSION=$version"
-          } >> "$GITHUB_ENV"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
       - name: Exercise WDIO and XCUITest log routing
         run: |
           set -euo pipefail
-          git log -2 --format='%h %s'
-          mkdir -p artifacts
-          cp .github/smoke/ios-appium-log.conf.ts wdio.smoke.conf.ts
+          echo "PR revision: $(git rev-parse HEAD^2)"
+          git diff --exit-code HEAD^2 HEAD -- wdio.conf.ts
           mkdir -p artifacts/attempt-1
+          cp .github/smoke/ios-appium-log.conf.ts wdio.smoke.conf.ts
           ./node_modules/.bin/wdio run ./wdio.smoke.conf.ts 2>&1 | tee artifacts/wdio-console.log
           grep -E 'WARN webdriver:.*smoke-webdriver-warning' artifacts/wdio-console.log
           grep -F 'iosLogSmokeUnrecognized' artifacts/attempt-1/appium.log
+          grep -E 'The remote file at .*ios-appium-log-smoke-missing\.txt.* does not exist' artifacts/attempt-1/appium.log
           if grep -F 'WARN @wdio/appium-service:' artifacts/wdio-console.log; then
             echo 'Unexpected Appium service warning in the workflow console'
             exit 1
@@ -68,5 +71,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ios-appium-log-smoke
-          path: artifacts/
+          path: e2e smoke checkout/artifacts/
           retention-days: 7
