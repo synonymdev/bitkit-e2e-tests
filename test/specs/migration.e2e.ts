@@ -227,16 +227,15 @@ describe('Wallet migration', () => {
     grantIOSCameraPermission();
     await driver.activateApp(getAppId());
 
-    // Handle migration flow
-    await handleMigrationFlow({ withSweep: false });
+    await waitForMigrationStart();
 
     // Verify migration and state persisted by the target.
-    await verifyMigration(balance);
+    await verifyMigration(balance, { deferBackup: true });
     await driver.terminateApp(getAppId());
     await driver.activateApp(getAppId());
     // RN migration can schedule this intro for the next launch.
     await dismissBackgroundPaymentsTimedSheet();
-    await verifyMigration(balance);
+    await verifyMigration(balance, { deferBackup: true });
   });
 
   // --------------------------------------------------------------------------
@@ -512,10 +511,14 @@ async function sendRnToSelf(amountSats: number): Promise<void> {
   await sendRnOnchain(amountSats, { optionalAddress: receiveAddress });
 }
 
-async function handleMigrationFlow({ withSweep = false }): Promise<void> {
+async function waitForMigrationStart(): Promise<void> {
   console.info('→ Handling migration flow...');
   await expectText('MIGRATING', { strategy: 'contains' });
   await handleAndroidAlert();
+}
+
+async function handleMigrationFlow({ withSweep = false }): Promise<void> {
+  await waitForMigrationStart();
   if (withSweep) {
     await handleSweepFlow();
   }
@@ -1101,18 +1104,18 @@ async function openTagFilter(tag: string): Promise<void> {
  */
 async function verifyMigration(
   expectedBalance: number,
-  { verifyTags = true }: { verifyTags?: boolean } = {}
+  { verifyTags = true, deferBackup = false }: { verifyTags?: boolean; deferBackup?: boolean } = {}
 ): Promise<void> {
   console.info('=== Verifying migration ===');
 
-  // The native app can show the USDT intro after migration or on the next launch.
-  await waitForWalletHome({ timeout: 180_000 });
+  if (!deferBackup) {
+    await waitForWalletHome({ timeout: 180_000 });
+  }
 
-  await expectMigrationBalances({
-    total: expectedBalance,
-    spending: 0,
-    savings: expectedBalance,
-  });
+  await expectMigrationBalances(
+    { total: expectedBalance, spending: 0, savings: expectedBalance },
+    { deferBackup }
+  );
 
   // Go to activity list to verify transactions exist
   await tap('ActivityShowAll');

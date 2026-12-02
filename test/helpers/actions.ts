@@ -861,7 +861,7 @@ export async function waitForWalletHome({
   });
 }
 
-/** Waits for a Home outcome while resolving one optional introduction outside polling. */
+/** Waits for a Home outcome while resolving optional introductions outside polling. */
 export async function waitForWalletHomeCondition(
   condition: () => Promise<boolean>,
   {
@@ -870,32 +870,61 @@ export async function waitForWalletHomeCondition(
     timeoutMsg = 'Wallet home condition did not become true',
     enableUsdt = false,
     introHandled = false,
+    deferBackup = false,
   }: {
     timeout?: number;
     interval?: number;
     timeoutMsg?: string;
     enableUsdt?: boolean;
     introHandled?: boolean;
+    deferBackup?: boolean;
   } = {}
 ): Promise<void> {
   const deadline = Date.now() + timeout;
-  const remaining = () => {
+  const remaining = (limit = Infinity) => {
     const ms = deadline - Date.now();
     if (ms <= 0) throw new Error(timeoutMsg);
-    return ms;
+    return Math.min(limit, ms);
   };
+  const backupLaterId = 'BackupIntroViewCancel';
+  let backupHandled = false;
+  let readySince: number | undefined;
   while (true) {
     let introVisible = false;
+    let backupVisible = false;
     await browser.waitUntil(
       async () => {
         introVisible = await elementById('UsdtIntroDecline').isDisplayed();
-        return introVisible || condition();
+        backupVisible =
+          deferBackup && !introVisible && (await elementById(backupLaterId).isDisplayed());
+        if (introVisible || backupVisible) return true;
+        if (!(await condition())) {
+          readySince = undefined;
+          return false;
+        }
+        if (!deferBackup) return true;
+        // Both apps check for the reminder two seconds after entering Home.
+        // Keep polling through that window and allow the sheet to start rendering.
+        readySince ??= Date.now();
+        if (Date.now() - readySince < 2_500) return false;
+        // Reading the Home outcome takes several Appium commands.
+        backupVisible = await elementById(backupLaterId).isDisplayed();
+        return true;
       },
       { timeout: remaining(), interval, timeoutMsg }
     );
+    if (backupVisible) {
+      if (backupHandled) throw new Error('Wallet Backup reappeared after tapping Later');
+      backupHandled = true;
+      readySince = undefined;
+      console.info('→ Wallet Backup visible, tapping Later...');
+      await tapIntroButton(backupLaterId, remaining, 'Wallet Backup Later');
+      continue;
+    }
     if (!introVisible) return;
     if (introHandled) throw new Error('USDT introduction reappeared after its decision');
     introHandled = true;
+    readySince = undefined;
     // Rejected waitUntil predicates are retried. Keep the choice outside that predicate.
     if (!(await handleUsdtIntro({ enable: enableUsdt, timeout: remaining() }))) {
       throw new Error('USDT introduction disappeared before its decision');
@@ -927,6 +956,15 @@ export async function handleUsdtIntro({
       return false;
     });
   if (!visible) return false;
+  await tapIntroButton(buttonId, remaining, `USDT introduction ${buttonId}`);
+  return true;
+}
+
+async function tapIntroButton(
+  buttonId: string,
+  remaining: (limit: number) => number,
+  description: string
+): Promise<void> {
   if (driver.isAndroid) {
     let previousBounds = '';
     await browser.waitUntil(
@@ -944,7 +982,7 @@ export async function handleUsdtIntro({
       {
         timeout: remaining(30_000),
         interval: 200,
-        timeoutMsg: `USDT introduction ${buttonId} did not settle`,
+        timeoutMsg: `${description} did not settle`,
       }
     );
   }
@@ -958,10 +996,9 @@ export async function handleUsdtIntro({
     {
       timeout: remaining(30_000),
       interval: 200,
-      timeoutMsg: `USDT introduction still visible after ${buttonId}`,
+      timeoutMsg: `${description} still visible after tap`,
     }
   );
-  return true;
 }
 
 export async function restoreWallet(

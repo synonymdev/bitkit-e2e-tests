@@ -16,6 +16,7 @@ import {
   typeText,
   waitForBackup,
   waitForWalletHome,
+  waitForWalletHomeCondition,
 } from './actions';
 import { getAppId, getBackend } from './constants';
 import type { ElectrumClient } from './electrum';
@@ -36,21 +37,33 @@ export async function readMigrationBalances(): Promise<MigrationBalances> {
   };
 }
 
-export async function expectMigrationBalances(expected: MigrationBalances) {
+export async function expectMigrationBalances(
+  expected: MigrationBalances,
+  { deferBackup = false }: { deferBackup?: boolean } = {}
+) {
   let actual: MigrationBalances | undefined;
-  await elementById('TotalBalance-primary').waitForDisplayed({ timeout: 180_000 });
-  try {
-    await driver.waitUntil(
-      async () => {
-        actual = await readMigrationBalances();
-        return (
-          actual.savings === expected.savings &&
-          actual.spending === expected.spending &&
-          actual.total === expected.total
-        );
-      },
-      { timeout: 180_000, interval: 2_000, timeoutMsg: 'Migration balances did not recover' }
+  const home = () => elementById('TotalBalance-primary');
+  if (!deferBackup) {
+    await home().waitForDisplayed({ timeout: 180_000 });
+  }
+  const balancesRecovered = async () => {
+    actual = await readMigrationBalances();
+    return (
+      actual.savings === expected.savings &&
+      actual.spending === expected.spending &&
+      actual.total === expected.total
     );
+  };
+  const timeoutMsg = 'Migration balances did not recover';
+  try {
+    if (deferBackup) {
+      await waitForWalletHomeCondition(
+        async () => (await home().isDisplayed()) && (await balancesRecovered()),
+        { timeout: 180_000, interval: 500, timeoutMsg, deferBackup }
+      );
+    } else {
+      await driver.waitUntil(balancesRecovered, { timeout: 180_000, interval: 2_000, timeoutMsg });
+    }
   } catch (error) {
     throw new Error(
       `Migration balances: expected ${JSON.stringify(expected)}, last observed ${JSON.stringify(actual)}`,
