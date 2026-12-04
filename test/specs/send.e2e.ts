@@ -393,10 +393,8 @@ describe('@send - Send', () => {
 
     await enterGateAddress(invoice9, { acceptCameraPermission: false });
     await elementById('ReviewAmount').waitForDisplayed();
-    if (driver.isAndroid) {
-      await expect(reviewAmt).toHaveText(formatSats(aboveCapSats));
-      expect(await displayedUsd('ReviewAmount-secondary')).toBeGreaterThan(5);
-    }
+    await expect(reviewAmt).toHaveText(formatSats(aboveCapSats));
+    expect(await displayedUsd('ReviewAmount-secondary')).toBeGreaterThan(5);
     await swipeFullScreen('down');
 
     // sanity check activities displayed
