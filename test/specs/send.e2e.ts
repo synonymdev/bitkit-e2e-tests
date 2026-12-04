@@ -499,8 +499,6 @@ describe('@send - Send', () => {
 });
 
 async function quickPayInvoiceAmounts(balanceText: string) {
-  if (driver.isIOS) return { smallSats: 1_000, aboveCapSats: 10_000 };
-
   const usd = await displayedUsd('TotalBalance-secondary');
   const satsPerDollar = Number(balanceText.replace(/\s/g, '')) / usd;
   if (!Number.isFinite(satsPerDollar) || satsPerDollar < 1) {
