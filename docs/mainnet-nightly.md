@@ -35,10 +35,6 @@ To execute native E2E tests from an external orchestrator:
 - provide all secrets required by the selected tag(s)
 - pass grep/tag filters via CLI args, not by editing spec files
 
-## Suite-specific docs
-
-- `docs/mainnet-probe.md` — Lightning probe suite (`@probe_mainnet`): `PROBE_*` env var reference, artifacts, and local-run instructions.
-
 ## Blocktank sunset smoke
 
 `test/specs/mainnet/blocktank-sunset.e2e.ts` (`@blocktank_sunset_mainnet`) replaces the retired CJIT invoice and channel-order pricing smoke tests. It runs on Android mainnet builds with geocheck enabled, using a fresh empty wallet for every case. It requires no seed or funds and never submits a payment, order, or channel request.
@@ -58,7 +54,7 @@ BACKEND=mainnet APP_ID_ANDROID=to.bitkit BLOCKTANK_SUNSET_UI=manual \
   npm run e2e:android -- --mochaOpts.grep '@blocktank_sunset_mainnet'
 ```
 
-The nightly orchestrator selects this tag in its own shard. Land these specs before changing the nightly matrix. The suite does not cover funded Savings/Spending transfer-button entry points, hardware devices, or iOS; those need their own fixtures and validation. Existing-channel payment/probe coverage remains separate.
+The nightly orchestrator selects this tag in its own shard. Land these specs before changing the nightly matrix. The suite does not cover funded Savings/Spending transfer-button entry points, hardware devices, or iOS; those need their own fixtures and validation. Existing-channel payment coverage remains separate.
 
 ## Adding or changing nightly coverage
 
