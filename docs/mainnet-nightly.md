@@ -54,7 +54,7 @@ BACKEND=mainnet APP_ID_ANDROID=to.bitkit BLOCKTANK_SUNSET_UI=manual \
   npm run e2e:android -- --mochaOpts.grep '@blocktank_sunset_mainnet'
 ```
 
-The nightly orchestrator selects this tag in its own shard. Land these specs before changing the nightly matrix. The suite does not cover funded Savings/Spending transfer-button entry points, hardware devices, or iOS; those need their own fixtures and validation. Existing-channel payment coverage remains separate.
+The nightly orchestrator selects this tag in its own shard. The suite does not cover funded Savings/Spending transfer-button entry points, hardware devices, or iOS; those need their own fixtures and validation. Existing-channel payment coverage remains separate.
 
 ## Adding or changing nightly coverage
 
