@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   dragOnElement,
   elementById,
@@ -23,6 +24,7 @@ type MainnetLnSuiteConfig = {
   addressEnv: string;
   amountEnv: string;
   defaultAmountSats: number;
+  useSpark?: boolean;
 };
 
 type MainnetLnReceiver = {
@@ -100,14 +102,39 @@ async function waitForPaymentResult(): Promise<void> {
   );
 }
 
-async function sendPaymentToLnAddress(receiver: MainnetLnReceiver): Promise<void> {
+function sparkPaymentIds(): string[] {
+  const capabilities = driver.capabilities as Record<string, unknown>;
+  const serial =
+    process.env.ANDROID_SERIAL ??
+    process.env.ANDROID_UDID ??
+    capabilities['appium:udid'] ??
+    capabilities.udid ??
+    capabilities.deviceUDID;
+  if (!driver.isAndroid || typeof serial !== 'string' || !serial || serial === 'auto') {
+    throw new Error('WOS Spark smoke requires a dedicated Android emulator');
+  }
+  const logs = execFileSync('adb', ['-s', serial, 'logcat', '-d', '-s', 'APP:I'], {
+    encoding: 'utf8',
+    timeout: 10_000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  return Array.from(logs.matchAll(/Sent Spark payment '([^']+)'/g), (match) => match[1]);
+}
+
+async function sendPaymentToLnAddress(
+  receiver: MainnetLnReceiver,
+  useSpark = false
+): Promise<void> {
   console.info('→ [LN] Restoring wallet...');
   await restoreWallet(receiver.seed, {
     expectBackupSheet: false,
     reinstall: false,
   });
 
-  await waitForMainnetWalletReady({ logPrefix: 'LN' });
+  await waitForMainnetWalletReady({
+    logPrefix: 'LN',
+    lightningConnection: useSpark ? 'Using Spark' : 'Open',
+  });
 
   console.info(`→ [LN] Entering address: ${receiver.lnAddress}`);
   await enterAddress(receiver.lnAddress, { acceptCameraPermission: false, addressTimeout: 60_000 });
@@ -118,10 +145,22 @@ async function sendPaymentToLnAddress(receiver: MainnetLnReceiver): Promise<void
   await tap('ContinueAmount');
 
   await waitForConfirmScreen();
+  const previousSparkPayments = useSpark ? new Set(sparkPaymentIds()) : undefined;
   console.info('→ [LN] Swiping to send...');
   await dragOnElement('GRAB', 'right', 0.95);
 
   await waitForPaymentResult();
+  if (previousSparkPayments) {
+    await browser.waitUntil(
+      async () => sparkPaymentIds().some((id) => !previousSparkPayments.has(id)),
+      {
+        timeout: SCREEN_TRANSITION_TIMEOUT_MS,
+        interval: 1_000,
+        timeoutMsg: 'No Spark SDK send was recorded for the successful payment',
+      }
+    );
+    console.info('→ [LN] Spark SDK send verified');
+  }
   await tap('Close');
   console.info('→ [LN] Test complete');
 }
@@ -134,9 +173,13 @@ function defineMainnetLnSuite(config: MainnetLnSuiteConfig): void {
       receiver = resolveMainnetLnReceiver(config);
     });
 
-    ciIt(`${config.testTag} - Can pay ${config.receiverName} LN address`, async () => {
-      await sendPaymentToLnAddress(receiver);
-    });
+    const paymentRail = config.useSpark ? ' via Spark' : '';
+    ciIt(
+      `${config.testTag} - Can pay ${config.receiverName} LN address${paymentRail}`,
+      async () => {
+        await sendPaymentToLnAddress(receiver, config.useSpark);
+      }
+    );
   });
 }
 
@@ -151,11 +194,12 @@ defineMainnetLnSuite({
 });
 
 defineMainnetLnSuite({
-  suiteTag: '@wos_mainnet',
+  suiteTag: '@wos_mainnet @wos_spark_mainnet',
   testTag: '@wos_1',
   receiverName: 'Wallet of Satoshi',
   seedEnv: 'WOS_SEED',
   addressEnv: 'WOS_LN_ADDR',
   amountEnv: 'WOS_AMOUNT_SATS',
   defaultAmountSats: 5,
+  useSpark: true,
 });

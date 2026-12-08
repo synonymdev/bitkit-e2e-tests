@@ -23,8 +23,12 @@ The private companion repository (`bitkit-nightly`) is responsible for running t
 
 - tests are selected by tags (for example via `--mochaOpts.grep`)
 - orchestration repo maps tags to matrix shards
-- each shard should run independently and be safe to retry
+- each shard runs independently; the paid WOS smoke gets one automatic attempt
 - tests should not hardcode CI-only assumptions; those belong in workflow env config
+
+## WOS Spark smoke
+
+The nightly runs the WOS Spark send (`@wos_spark_mainnet`) on the current Android mainnet release. It restores `WOS_SEED`, waits for the Lightning connection to show **Using Spark**, and sends 5 sats to `WOS_LN_ADDR`. The wallet needs enough Spark Spending balance for the payment and its fee. The test checks both the success screen and a new Spark SDK send in the dedicated emulator's log.
 
 ## Runtime interface between repos
 
@@ -35,23 +39,15 @@ To execute native E2E tests from an external orchestrator:
 - provide all secrets required by the selected tag(s)
 - pass grep/tag filters via CLI args, not by editing spec files
 
-## Blocktank sunset smoke
+## Wallet setup and receive smoke
 
-`test/specs/mainnet/blocktank-sunset.e2e.ts` (`@blocktank_sunset_mainnet`) replaces the retired CJIT invoice and channel-order pricing smoke tests. It runs on Android mainnet builds with geocheck enabled, using a fresh empty wallet for every case. It requires no seed or funds and never submits a payment, order, or channel request.
+The Wallet setup and receive shard (`@wallet_setup_receive_mainnet`) uses a fresh, empty wallet for each case. It verifies that Spark funding and manual Lightning setup are accessible, that mainnet Spark invoices can be opened and reopened, and that on-chain receiving remains available. It submits no payment, order, or channel request.
 
-Coverage:
-
-- Settings → Lightning Connections → add connection: automatic funding remains unavailable, Manual Setup opens with node/host/port fields, and the wallet remains accessible. In `legacy` mode, tapping Transfer from Savings in an empty wallet must show the existing No Available Funds dialog, which is cancelled; in `manual` mode the same tap must be inert. The overlapping Android nodes share `FundTransfer`, so their `enabled` accessibility flag is not used as a transfer-availability assertion.
-- Receive → Spending → Receive Lightning funds: the unavailable screen appears instead of a CJIT quote, can be dismissed/reopened, and leads to Manual Setup.
-- Receive on-chain: a mainnet native SegWit address remains available without a Lightning channel.
-
-Set `BLOCKTANK_SUNSET_UI=manual` (default) for the sunset UI introduced by Android #1696 and shipped in 3.1.0, or `BLOCKTANK_SUNSET_UI=legacy` for 3.0.1's country-blocked UI. `manual` also requires the explanatory copy, Learn More actions, and disabled hardware-wallet funding option. Expectations do not auto-detect the UI, so a missing sunset screen cannot pass as an older build. Geocheck must return blocked; E2E builds that bypass it are unsuitable for this suite.
-
-Example against a compatible APK in `aut/bitkit_e2e.apk`:
+To run the wallet setup and receive shard locally with the current release APK in `aut/bitkit_e2e.apk`:
 
 ```sh
-BACKEND=mainnet APP_ID_ANDROID=to.bitkit BLOCKTANK_SUNSET_UI=manual \
-  npm run e2e:android -- --mochaOpts.grep '@blocktank_sunset_mainnet'
+BACKEND=mainnet APP_ID_ANDROID=to.bitkit \
+  npm run e2e:android -- --mochaOpts.grep '@wallet_setup_receive_mainnet'
 ```
 
 The nightly orchestrator selects this tag in its own shard. The suite does not cover funded Savings/Spending transfer-button entry points, hardware devices, or iOS; those need their own fixtures and validation. Existing-channel payment coverage remains separate.
