@@ -2,8 +2,8 @@ import {
   completeOnboarding,
   doNavigationClose,
   elementById,
-  getReceiveAddress,
-  getUriFromQRCode,
+  elementsById,
+  getAccessibleText,
   swipeFullScreen,
   tap,
 } from '../../helpers/actions';
@@ -21,13 +21,39 @@ function waitForSunsetWallet(checkSpark = false): Promise<void> {
   });
 }
 
-async function openSparkReceive(): Promise<void> {
+async function waitForReceiveQr(
+  accepts: (payload: string) => boolean,
+  timeoutMsg: string
+): Promise<string> {
+  let payload = '';
+  await browser.waitUntil(
+    async () => {
+      const codes = elementsById('QRCode');
+      const count = await codes.length;
+      for (let index = 0; index < count; index++) {
+        const code = codes[index];
+        if (!(await code.isDisplayed().catch(() => false))) continue;
+        const candidate = await getAccessibleText(code);
+        if (accepts(candidate)) {
+          payload = candidate;
+          return true;
+        }
+      }
+      return false;
+    },
+    { timeout: 30_000, interval: 500, timeoutMsg }
+  );
+  return payload;
+}
+
+async function openSparkReceive(previousInvoice?: string): Promise<string> {
   await tap('Receive');
   await tap('Tab-spending');
-  const invoice = await getUriFromQRCode();
-  if (!/^lnbc(?:\d+[munp]?)?1[02-9ac-hj-np-z]+$/i.test(invoice)) {
-    throw new Error('Expected a mainnet Lightning invoice from Spark');
-  }
+  return waitForReceiveQr(
+    (payload) =>
+      payload !== previousInvoice && /^lnbc(?:\d+[munp]?)?1[02-9ac-hj-np-z]+$/i.test(payload),
+    'Expected a fresh mainnet Lightning invoice from Spark'
+  );
 }
 
 async function closeReceive(): Promise<void> {
@@ -36,7 +62,7 @@ async function closeReceive(): Promise<void> {
   await elementById('Receive').waitForDisplayed();
 }
 
-describe('@blocktank_sunset_mainnet - Blocktank sunset', () => {
+describe('@blocktank_sunset_mainnet @blocktank_sunset_spark_mainnet - Blocktank sunset', () => {
   before(() => {
     if (!driver.isAndroid || getBackend() !== 'mainnet') {
       throw new Error('Blocktank sunset smoke requires an Android mainnet release with Spark');
@@ -65,9 +91,9 @@ describe('@blocktank_sunset_mainnet - Blocktank sunset', () => {
 
   ciIt('@blocktank_sunset_2 - Spark Lightning receive can be reopened', async () => {
     await waitForSunsetWallet(true);
-    await openSparkReceive();
+    const firstInvoice = await openSparkReceive();
     await closeReceive();
-    await openSparkReceive();
+    await openSparkReceive(firstInvoice);
     await closeReceive();
   });
 
@@ -75,10 +101,15 @@ describe('@blocktank_sunset_mainnet - Blocktank sunset', () => {
     '@blocktank_sunset_3 - On-chain receiving remains available without a Lightning channel',
     async () => {
       await waitForSunsetWallet();
-      const address = await getReceiveAddress();
-      if (!address.startsWith('bc1')) {
-        throw new Error('Expected a mainnet native SegWit receiving address');
-      }
+      await tap('Receive');
+      await tap('Tab-savings');
+      await waitForReceiveQr((payload) => {
+        const [address, query] = payload.split('?', 2);
+        return (
+          /^(?:bitcoin:)?bc1[02-9ac-hj-np-z]+$/i.test(address) &&
+          !new URLSearchParams(query).has('lightning')
+        );
+      }, 'Expected a mainnet Savings address');
       await closeReceive();
     }
   );

@@ -26,6 +26,10 @@ The private companion repository (`bitkit-nightly`) is responsible for running t
 - each shard should run independently and be safe to retry
 - tests should not hardcode CI-only assumptions; those belong in workflow env config
 
+## WOS Spark smoke
+
+The nightly runs the WOS Spark send (`@wos_spark_mainnet`) on the current Android mainnet release. It restores `WOS_SEED`, waits for the Lightning connection to show **Using Spark**, and sends 5 sats to `WOS_LN_ADDR`. The wallet needs enough Spark Spending balance for the payment and its fee. The test checks both the success screen and a new Spark SDK send in the dedicated emulator's log.
+
 ## Runtime interface between repos
 
 To execute native E2E tests from an external orchestrator:
@@ -39,9 +43,7 @@ To execute native E2E tests from an external orchestrator:
 
 - `docs/mainnet-probe.md` — Lightning probe suite (`@probe_mainnet`): `PROBE_*` env var reference, artifacts, and local-run instructions.
 
-## Mainnet Spark and Blocktank sunset smoke
-
-The nightly runs the WOS Spark send (`@wos_spark_mainnet`) on the current Android mainnet release. It restores `WOS_SEED`, waits for the Lightning connection to show **Using Spark**, and sends 5 sats to `WOS_LN_ADDR`. The wallet needs enough Spark Spending balance for the payment and its fee. The test checks both the success screen and a new Spark SDK send in the dedicated emulator's log.
+## Blocktank sunset smoke
 
 The Blocktank sunset shard (`@blocktank_sunset_mainnet`) uses a fresh, empty wallet for each case. It verifies that Spark funding and manual Lightning setup are accessible, that mainnet Spark invoices can be opened and reopened, and that on-chain receiving remains available. It submits no payment, order, or channel request.
 
@@ -49,10 +51,10 @@ To run the sunset shard locally with the current release APK in `aut/bitkit_e2e.
 
 ```sh
 BACKEND=mainnet APP_ID_ANDROID=to.bitkit \
-  npm run e2e:android -- --mochaOpts.grep '@blocktank_sunset_mainnet'
+  npm run e2e:android -- --mochaOpts.grep '@blocktank_sunset_spark_mainnet'
 ```
 
-Land the E2E changes before updating the nightly workflow. For validation before merge, dispatch the workflow with the E2E branch and the current Android release tag.
+The nightly orchestrator selects this tag in its own shard. Land these specs before changing the nightly matrix. The suite does not cover funded Savings/Spending transfer-button entry points, hardware devices, or iOS; those need their own fixtures and validation. Existing-channel payment/probe coverage remains separate.
 
 ## Adding or changing nightly coverage
 
