@@ -23,6 +23,7 @@ type MainnetLnSuiteConfig = {
   addressEnv: string;
   amountEnv: string;
   defaultAmountSats: number;
+  useSpark?: boolean;
 };
 
 type MainnetLnReceiver = {
@@ -100,14 +101,20 @@ async function waitForPaymentResult(): Promise<void> {
   );
 }
 
-async function sendPaymentToLnAddress(receiver: MainnetLnReceiver): Promise<void> {
+async function sendPaymentToLnAddress(
+  receiver: MainnetLnReceiver,
+  useSpark = false
+): Promise<void> {
   console.info('→ [LN] Restoring wallet...');
   await restoreWallet(receiver.seed, {
     expectBackupSheet: false,
     reinstall: false,
   });
 
-  await waitForMainnetWalletReady({ logPrefix: 'LN' });
+  await waitForMainnetWalletReady({
+    logPrefix: 'LN',
+    lightningConnection: useSpark ? 'Using Spark' : 'Open',
+  });
 
   console.info(`→ [LN] Entering address: ${receiver.lnAddress}`);
   await enterAddress(receiver.lnAddress, { acceptCameraPermission: false, addressTimeout: 60_000 });
@@ -134,8 +141,9 @@ function defineMainnetLnSuite(config: MainnetLnSuiteConfig): void {
       receiver = resolveMainnetLnReceiver(config);
     });
 
-    ciIt(`${config.testTag} - Can pay ${config.receiverName} LN address`, async () => {
-      await sendPaymentToLnAddress(receiver);
+    const paymentRail = config.useSpark ? ' via Spark' : '';
+    ciIt(`${config.testTag} - Can pay ${config.receiverName} LN address${paymentRail}`, async () => {
+      await sendPaymentToLnAddress(receiver, config.useSpark);
     });
   });
 }
@@ -151,11 +159,12 @@ defineMainnetLnSuite({
 });
 
 defineMainnetLnSuite({
-  suiteTag: '@wos_mainnet',
+  suiteTag: '@wos_mainnet @wos_spark_mainnet',
   testTag: '@wos_1',
   receiverName: 'Wallet of Satoshi',
   seedEnv: 'WOS_SEED',
   addressEnv: 'WOS_LN_ADDR',
   amountEnv: 'WOS_AMOUNT_SATS',
   defaultAmountSats: 5,
+  useSpark: true,
 });

@@ -6,12 +6,14 @@ const APP_STATUS_ROW_TIMEOUT_MS = 90_000;
 type WaitForMainnetWalletReadyOptions = {
   logPrefix: string;
   includeLightningStatus?: boolean;
+  lightningConnection?: 'Open' | 'Using Spark';
   electrumTimeoutMs?: number;
 };
 
 export async function waitForMainnetWalletReady({
   logPrefix,
   includeLightningStatus = true,
+  lightningConnection = 'Open',
   electrumTimeoutMs = APP_STATUS_ROW_TIMEOUT_MS,
 }: WaitForMainnetWalletReadyOptions): Promise<void> {
   console.info(`→ [${logPrefix}] Waiting for wallet home screen...`);
@@ -36,7 +38,7 @@ export async function waitForMainnetWalletReady({
       strategy: driver.isAndroid ? 'exact' : 'contains',
       timeout: APP_STATUS_ROW_TIMEOUT_MS,
     });
-    await expectTextWithin('Status-lightning_connection', 'Open', {
+    await expectTextWithin('Status-lightning_connection', lightningConnection, {
       timeout: APP_STATUS_ROW_TIMEOUT_MS,
     });
   }
