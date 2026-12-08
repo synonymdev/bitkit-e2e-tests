@@ -13,9 +13,9 @@ import { openSettings } from '../../helpers/navigation';
 import { reinstallApp } from '../../helpers/setup';
 import { ciIt } from '../../helpers/suite';
 
-function waitForSunsetWallet(checkSpark = false): Promise<void> {
+function waitForWalletSetup(checkSpark = false): Promise<void> {
   return waitForMainnetWalletReady({
-    logPrefix: 'Sunset',
+    logPrefix: 'Wallet setup',
     includeLightningStatus: checkSpark,
     lightningConnection: 'Using Spark',
   });
@@ -62,10 +62,12 @@ async function closeReceive(): Promise<void> {
   await elementById('Receive').waitForDisplayed();
 }
 
-describe('@blocktank_sunset_mainnet @blocktank_sunset_spark_mainnet - Blocktank sunset', () => {
+describe('@wallet_setup_receive_mainnet - Wallet setup and receive', () => {
   before(() => {
     if (!driver.isAndroid || getBackend() !== 'mainnet') {
-      throw new Error('Blocktank sunset smoke requires an Android mainnet release with Spark');
+      throw new Error(
+        'Wallet setup and receive smoke requires an Android mainnet release with Spark'
+      );
     }
   });
 
@@ -74,8 +76,8 @@ describe('@blocktank_sunset_mainnet @blocktank_sunset_spark_mainnet - Blocktank 
     await completeOnboarding();
   });
 
-  ciIt('@blocktank_sunset_1 - Spark funding and manual setup remain available', async () => {
-    await waitForSunsetWallet(true);
+  ciIt('@wallet_setup_receive_1 - Spark funding and manual setup remain available', async () => {
+    await waitForWalletSetup(true);
     await openSettings('advanced');
     await tap('Channels');
     await tap('add_connection_button');
@@ -89,8 +91,8 @@ describe('@blocktank_sunset_mainnet @blocktank_sunset_spark_mainnet - Blocktank 
     await elementById('TotalBalance-primary').waitForDisplayed();
   });
 
-  ciIt('@blocktank_sunset_2 - Spark Lightning receive can be reopened', async () => {
-    await waitForSunsetWallet(true);
+  ciIt('@wallet_setup_receive_2 - Spark Lightning receive can be reopened', async () => {
+    await waitForWalletSetup(true);
     const firstInvoice = await openSparkReceive();
     await closeReceive();
     await openSparkReceive(firstInvoice);
@@ -98,9 +100,9 @@ describe('@blocktank_sunset_mainnet @blocktank_sunset_spark_mainnet - Blocktank 
   });
 
   ciIt(
-    '@blocktank_sunset_3 - On-chain receiving remains available without a Lightning channel',
+    '@wallet_setup_receive_3 - On-chain receiving remains available without a Lightning channel',
     async () => {
-      await waitForSunsetWallet();
+      await waitForWalletSetup();
       await tap('Receive');
       await tap('Tab-savings');
       await waitForReceiveQr((payload) => {

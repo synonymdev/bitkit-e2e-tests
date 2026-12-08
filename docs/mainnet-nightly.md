@@ -43,15 +43,15 @@ To execute native E2E tests from an external orchestrator:
 
 - `docs/mainnet-probe.md` — Lightning probe suite (`@probe_mainnet`): `PROBE_*` env var reference, artifacts, and local-run instructions.
 
-## Blocktank sunset smoke
+## Wallet setup and receive smoke
 
-The Blocktank sunset shard (`@blocktank_sunset_mainnet`) uses a fresh, empty wallet for each case. It verifies that Spark funding and manual Lightning setup are accessible, that mainnet Spark invoices can be opened and reopened, and that on-chain receiving remains available. It submits no payment, order, or channel request.
+The Wallet setup and receive shard (`@wallet_setup_receive_mainnet`) uses a fresh, empty wallet for each case. It verifies that Spark funding and manual Lightning setup are accessible, that mainnet Spark invoices can be opened and reopened, and that on-chain receiving remains available. It submits no payment, order, or channel request.
 
 To run the sunset shard locally with the current release APK in `aut/bitkit_e2e.apk`:
 
 ```sh
 BACKEND=mainnet APP_ID_ANDROID=to.bitkit \
-  npm run e2e:android -- --mochaOpts.grep '@blocktank_sunset_spark_mainnet'
+  npm run e2e:android -- --mochaOpts.grep '@wallet_setup_receive_mainnet'
 ```
 
 The nightly orchestrator selects this tag in its own shard. Land these specs before changing the nightly matrix. The suite does not cover funded Savings/Spending transfer-button entry points, hardware devices, or iOS; those need their own fixtures and validation. Existing-channel payment/probe coverage remains separate.
