@@ -18,5 +18,9 @@
   "3.1.1": {
     "bitkit_e2e.apk": "759ddce35d5dee0af2306e0932dd449907b454458410d94438f218ffb9451132",
     "Bitkit.app.zip": "173db903c95605f2abcfd2b1cddb122c7a666b4e02bce1553d37ba70393b98d1"
+  },
+  "3.2.0": {
+    "bitkit_e2e.apk": "472589033c37c698d6a333058efacc9e6ef96321f7ed2a8eb8aa8dc0bf69c1a9",
+    "Bitkit.app.zip": "4d53f0071d8665d80b151abc34fcb71edde70049535a56a955791739abd9255d"
   }
 }
