@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   dragOnElement,
   elementById,
@@ -101,6 +102,25 @@ async function waitForPaymentResult(): Promise<void> {
   );
 }
 
+function sparkPaymentIds(): string[] {
+  const capabilities = driver.capabilities as Record<string, unknown>;
+  const serial =
+    process.env.ANDROID_SERIAL ??
+    process.env.ANDROID_UDID ??
+    capabilities['appium:udid'] ??
+    capabilities.udid ??
+    capabilities.deviceUDID;
+  if (!driver.isAndroid || typeof serial !== 'string' || !serial || serial === 'auto') {
+    throw new Error('WOS Spark smoke requires a dedicated Android emulator');
+  }
+  const logs = execFileSync('adb', ['-s', serial, 'logcat', '-d', '-s', 'APP:I'], {
+    encoding: 'utf8',
+    timeout: 10_000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  return Array.from(logs.matchAll(/Sent Spark payment '([^']+)'/g), (match) => match[1]);
+}
+
 async function sendPaymentToLnAddress(
   receiver: MainnetLnReceiver,
   useSpark = false
@@ -125,10 +145,22 @@ async function sendPaymentToLnAddress(
   await tap('ContinueAmount');
 
   await waitForConfirmScreen();
+  const previousSparkPayments = useSpark ? new Set(sparkPaymentIds()) : undefined;
   console.info('→ [LN] Swiping to send...');
   await dragOnElement('GRAB', 'right', 0.95);
 
   await waitForPaymentResult();
+  if (previousSparkPayments) {
+    await browser.waitUntil(
+      async () => sparkPaymentIds().some((id) => !previousSparkPayments.has(id)),
+      {
+        timeout: SCREEN_TRANSITION_TIMEOUT_MS,
+        interval: 1_000,
+        timeoutMsg: 'No Spark SDK send was recorded for the successful payment',
+      }
+    );
+    console.info('→ [LN] Spark SDK send verified');
+  }
   await tap('Close');
   console.info('→ [LN] Test complete');
 }
@@ -142,9 +174,12 @@ function defineMainnetLnSuite(config: MainnetLnSuiteConfig): void {
     });
 
     const paymentRail = config.useSpark ? ' via Spark' : '';
-    ciIt(`${config.testTag} - Can pay ${config.receiverName} LN address${paymentRail}`, async () => {
-      await sendPaymentToLnAddress(receiver, config.useSpark);
-    });
+    ciIt(
+      `${config.testTag} - Can pay ${config.receiverName} LN address${paymentRail}`,
+      async () => {
+        await sendPaymentToLnAddress(receiver, config.useSpark);
+      }
+    );
   });
 }
 
