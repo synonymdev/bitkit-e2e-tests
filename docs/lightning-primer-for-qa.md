@@ -20,7 +20,7 @@ Since 3.2.0 the Spending balance lives on **Spark** (Breez SDK), not in channels
 - **Transfer to Spending** deposits on-chain funds into Spark; **Transfer to Savings** withdraws Spark to an on-chain address.
 - An **emergency exit** moves the Spark balance on chain without the operators, using the exit data kept in the wallet's backup.
 
-When testing a Lightning change, note which side paid or received (the app log shows a Spark SDK send or receive, as the nightly's WOS Spark smoke checks), since a Spark payment exercises none of the LDK storage paths below.
+When testing a Lightning change, note which side paid or received (the app log shows a Spark SDK send, as the nightly's WOS Spark smoke checks for its payment), since a Spark payment exercises none of the LDK storage paths below.
 
 ## HTLCs
 

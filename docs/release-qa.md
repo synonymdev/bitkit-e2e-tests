@@ -39,7 +39,7 @@ Use the distributed candidate on a real Android device and iPhone, with existing
 
 - Bitcoin send and receive: verify recipient output, amount, fee, confirmation and reconciled activity/balance after reopening.
 - Lightning: BOLT11 send/receive and an external Lightning-address payment; verify recipient settlement and reconciled activity/balance.
-- Spark, the Spending balance: from a wallet with no usable channel, a Lightning send and receive that Spark handles, then Transfer to Spending and Transfer to Savings with small amounts; verify the Spark balance, the fee shown against the fee charged, and activity after reopening. The nightly's [WOS Spark smoke](mainnet-nightly.md#wos-spark-smoke) covers one Spark send on the Android release; it does not cover iOS, receiving or the transfers.
+- Spark, the Spending balance: from a wallet with no usable channel, a Lightning send and receive that Spark handles, then Transfer to Spending and Transfer to Savings with small amounts; verify the Spark balance, the fee shown against the fee charged, and activity after reopening. The nightly's [WOS Spark smoke](mainnet-nightly.md#wos-spark-smoke) sends one Spark payment from the current Android release on an emulator and checks only its success screen and log line, so it does not replace this check on the candidate.
 - Other enabled payment rails, such as USDT: send/receive against production services, independently verify the recipient balance and quoted/charged fee, then check final activity/balance after reopening.
 
 Adapt to the release's supported features; record why a route or platform is inapplicable. This smoke checks production binaries and services. It does not repeat address-type, coin-selection, Boost, privacy or recovery matrices already supported by applicable evidence.
@@ -57,7 +57,7 @@ Choose the environment that exposes the gap:
 | Distributed binary, production routing/provider compatibility | Signed mainnet candidate and real devices |
 | Physical biometrics, lifecycle or hardware integration | Relevant real device/accessory; network follows the scenario |
 | Channel boundaries, timed failures, retry/recovery, destructive or repeatable fault setup | Regtest or controlled fixtures with matching app configuration |
-| Spark deposit claims, the choice between Spark and channels at their limits, the Spark emergency exit | Regtest on Spark's hosted regtest, with a bitkit-docker channel when the case needs one (each app's `spark-regtest` and `manual-channel` skills) |
+| Spark deposit claims, the choice between Spark and channels at their limits, the Spark emergency exit | The local Spark fixture (`./scripts/local-backend spark-up`, [README](../README.md#spark-tests-on-local-regtest)), or Spark's hosted regtest; a bitkit-docker channel when the case needs one (each app's `spark-regtest` and `manual-channel` skills) |
 
 Do not open a mainnet channel solely to test a limit that can be exercised on regtest. Do not revive retired features as recurring checks. Use the historical regression suite to select scenarios when a change warrants them, not as a mandatory pre-release checklist.
 
