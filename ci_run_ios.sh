@@ -100,5 +100,28 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# A cold hosted staging runner can spend the entire session deadline compiling WDA.
+# Appium's downloader selects the release and architecture for the installed driver.
+if [[ "${GITHUB_WORKFLOW_REF:-}" == */.github/workflows/e2e-staging.yml@* &&
+  "${RUNNER_ENVIRONMENT:-}" == "github-hosted" && -n "${RUNNER_TEMP:-}" &&
+  -z "${IOS_PREBUILT_WDA_PATH:-}" ]]; then
+  WDA_APP="$RUNNER_TEMP/WebDriverAgentRunner-Runner.app"
+  if [[ ! -x "$WDA_APP/WebDriverAgentRunner-Runner" ]]; then
+    WDA_DOWNLOAD_DIR="$(mktemp -d "$RUNNER_TEMP/bitkit-wda.XXXXXX")/build"
+    DOWNLOADED_WDA_APP="$WDA_DOWNLOAD_DIR/WebDriverAgentRunner-Runner.app"
+    if ./node_modules/.bin/appium driver run xcuitest download-wda -- \
+      --outdir="$WDA_DOWNLOAD_DIR" --kind=sim --platform=ios && \
+      [[ -x "$DOWNLOADED_WDA_APP/WebDriverAgentRunner-Runner" ]]; then
+      mv "$DOWNLOADED_WDA_APP" "$WDA_APP"
+    fi
+  fi
+  if [[ -x "$WDA_APP/WebDriverAgentRunner-Runner" ]]; then
+    echo "[ci_run_ios] Using prebuilt WDA at $WDA_APP"
+    export IOS_PREBUILT_WDA_PATH="$WDA_APP"
+  else
+    echo "[ci_run_ios] Prebuilt WDA unavailable, letting Appium build it from source" >&2
+  fi
+fi
+
 # Pass everything through to WDIO/Mocha for iOS
 npm run e2e:ios -- "$@"

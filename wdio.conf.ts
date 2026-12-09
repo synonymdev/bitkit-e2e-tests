@@ -109,6 +109,12 @@ export const config: WebdriverIO.Config = {
           ...(process.env.IOS_WDA_LOCAL_PORT
             ? { 'appium:wdaLocalPort': Number(process.env.IOS_WDA_LOCAL_PORT) }
             : {}),
+          ...(process.env.IOS_PREBUILT_WDA_PATH
+            ? {
+                'appium:usePreinstalledWDA': true,
+                'appium:prebuiltWDAPath': process.env.IOS_PREBUILT_WDA_PATH,
+              }
+            : {}),
           'appium:udid': process.env.SIMULATOR_UDID || 'auto',
           'appium:deviceName': iosDeviceName,
           ...(iosPlatformVersion ? { 'appium:platformVersion': iosPlatformVersion } : {}),
