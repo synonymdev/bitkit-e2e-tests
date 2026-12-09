@@ -2,6 +2,7 @@ import { startPubkyRecoveryEvidence } from '../helpers/pubky-recovery-evidence';
 import {
   completeOnboarding,
   doNavigationClose,
+  dragOnElement,
   elementById,
   elementByText,
   enterAddress,
@@ -41,6 +42,15 @@ import {
 } from '../helpers/profile';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
+
+async function dismissAddContactValidationSheet() {
+  if (driver.isIOS) {
+    await dragOnElement('Sheet Grabber', 'down', 0.4);
+    await elementById('AddContactPubkyField').waitForDisplayed({ reverse: true });
+    return;
+  }
+  await swipeFullScreen('down');
+}
 
 // Covers scenarios from docs/pubky-profile-manual-e2e.md.
 // Each test reinstalls + onboards so any single test can be run in isolation
@@ -186,13 +196,13 @@ describe('@pubky @pubky_profile @pubky_staging, @staging - Pubky profile', () =>
         await addContact({ pubky: invalidPubky, firstContact: true, save: false });
         await expect(elementById('AddContactAdd')).toBeDisabled();
         await elementByText(ADD_CONTACT_INVALID_KEY_MESSAGE_SNIPPET, 'contains').waitForDisplayed();
-        await swipeFullScreen('down');
+        await dismissAddContactValidationSheet();
 
         // self-add
         await addContact({ pubky: pubky, firstContact: false, save: false });
         await expect(elementById('AddContactAdd')).toBeDisabled();
         await elementByText(ADD_CONTACT_OWN_PUBKY_MESSAGE_SNIPPET, 'contains').waitForDisplayed();
-        await swipeFullScreen('down');
+        await dismissAddContactValidationSheet();
 
         await doNavigationClose();
 
