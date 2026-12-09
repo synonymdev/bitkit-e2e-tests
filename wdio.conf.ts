@@ -6,15 +6,15 @@ import { iosDiagnostics } from './test/helpers/ios-diagnostics';
 
 const appiumPort = Number(process.env.APPIUM_PORT ?? '4723');
 const isAndroid = process.env.PLATFORM === 'android';
+const isIosCI = !isAndroid && process.env.CI === 'true';
 // Appium runs from the E2E checkout. A relative path avoids WDIO quoting spaces in the checkout path.
-const iosCILogFile =
-  !isAndroid && process.env.CI === 'true'
-    ? path.join(
-        'artifacts',
-        process.env.ATTEMPT ? `attempt-${process.env.ATTEMPT}` : '',
-        'appium.log'
-      )
-    : undefined;
+const iosCILogFile = isIosCI
+  ? path.join(
+      'artifacts',
+      process.env.ATTEMPT ? `attempt-${process.env.ATTEMPT}` : '',
+      'appium.log'
+    )
+  : undefined;
 const androidUdid = process.env.ANDROID_UDID;
 const androidDeviceName = process.env.ANDROID_DEVICE_NAME || 'Pixel_6';
 const androidPlatformVersion = process.env.ANDROID_PLATFORM_VERSION || '13.0';
@@ -109,6 +109,12 @@ export const config: WebdriverIO.Config = {
           ...(process.env.IOS_WDA_LOCAL_PORT
             ? { 'appium:wdaLocalPort': Number(process.env.IOS_WDA_LOCAL_PORT) }
             : {}),
+          ...(process.env.IOS_PREBUILT_WDA_PATH
+            ? {
+                'appium:usePreinstalledWDA': true,
+                'appium:prebuiltWDAPath': process.env.IOS_PREBUILT_WDA_PATH,
+              }
+            : {}),
           'appium:udid': process.env.SIMULATOR_UDID || 'auto',
           'appium:deviceName': iosDeviceName,
           ...(iosPlatformVersion ? { 'appium:platformVersion': iosPlatformVersion } : {}),
@@ -172,10 +178,8 @@ export const config: WebdriverIO.Config = {
   // Default timeout for all waitFor* commands.
   waitforTimeout: 30_000,
   //
-  // Default timeout in milliseconds for request
-  // if browser driver or grid doesn't send response
-  // Must be >= wdaLaunchTimeout (300000) to allow WDA time to start
-  connectionRetryTimeout: 360000,
+  // On iOS CI, allow time for simulator setup and app installation before the WDA launch wait.
+  connectionRetryTimeout: isIosCI ? 600_000 : 360_000,
   //
   // Default request retries count
   connectionRetryCount: 3,

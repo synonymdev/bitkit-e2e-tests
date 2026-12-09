@@ -386,7 +386,8 @@ export async function deleteContact(publicKey: string) {
   await elementById('ContactEdit').waitForDisplayed();
   await tap('ContactEdit');
   await elementById('ProfileEditName').waitForDisplayed();
-  await swipeFullScreen('up', { upStartYPercent: 0.3 });
+  // On Android the fixed footer can cover Delete after a short scroll.
+  await swipeFullScreen('up', { upStartYPercent: driver.isAndroid ? 0.6 : 0.3 });
   await sleep(500);
   await confirmYesDelete();
   try {
