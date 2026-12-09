@@ -2060,8 +2060,14 @@ export async function dismissBackupTimedSheet({
   triggerTimedSheet = false,
 }: { triggerTimedSheet?: boolean } = {}) {
   await triggerTimedSheetUnlessPresent('BackupIntroViewDescription', triggerTimedSheet);
-  await elementById('BackupIntroViewDescription').waitForDisplayed();
+  const description = elementById('BackupIntroViewDescription');
+  await description.waitForDisplayed();
   await sleep(500); // wait for the app to settle
+  if (driver.isIOS) {
+    await tap('BackupIntroViewCancel');
+    await description.waitForDisplayed({ reverse: true });
+    return;
+  }
   await swipeFullScreen('down');
   await sleep(500);
 }
