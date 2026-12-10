@@ -11,6 +11,17 @@ Two parties lock funds in a 2-of-2 on-chain output. **Off-chain**, they exchange
 
 The **chain::Watch** contract (simplified): durable storage must reflect **latest** ChannelMonitor data **before** the app continues as if that state is live. If an old monitor is paired with an advanced manager, LDK reports **`DangerousValue`** and refuses to start — that protects funds.
 
+## Spark next to channels
+
+Since 3.2.0 the Spending balance lives on **Spark** (Breez SDK), not in channels. Spark is a shared off-chain wallet that its operators co-sign; it has no ChannelManager, ChannelMonitor or `update_id`, so the desync and stale-monitor issues below apply only to channels.
+
+- A wallet can hold both. Channels opened before 3.2.0, or by hand with Manual Setup, still run on LDK.
+- Each payment picks one: the channels pay when their outbound limit covers the amount and the node runs, otherwise Spark pays. Receiving stays on the channels when their inbound covers the amount, otherwise the invoice is a Spark invoice.
+- **Transfer to Spending** deposits on-chain funds into Spark; **Transfer to Savings** withdraws Spark to an on-chain address.
+- An **emergency exit** moves the Spark balance on chain without the operators, using the exit data kept in the wallet's backup.
+
+When testing a Lightning change, note which side paid or received (the app log shows a Spark SDK send, as the nightly's WOS Spark smoke checks for its payment), since a Spark payment exercises none of the LDK storage paths below.
+
 ## HTLCs
 
 **HTLC** means **Hash Time-Locked Contract**. It is a conditional payment: pay the peer if they reveal a preimage by a deadline; otherwise revert. HTLCs live **inside** commitment updates. Each hop of a multi-hop payment adds HTLCs; resolving them advances commitment state again.
@@ -57,6 +68,8 @@ The **fix path** uses **`accept_stale_channel_monitors`** so ldk-node can align 
 | **HTLC**                          | **Hash Time-Locked Contract** — conditional payment inside a commitment (hash lock + time lock).                  |
 | **ChannelMonitor**                | Per-channel persisted state for chain watching and dispute handling.                                              |
 | **DangerousValue**                | LDK/ldk-node refusing to load because continuing would violate safety assumptions (e.g. stale monitor).           |
+| **Spark**                         | Bitkit's Spending balance since 3.2.0: an off-chain wallet co-signed by Spark's operators, with no channel.     |
+| **Emergency exit**                | Moving the Spark balance on chain without the operators, from the exit data in the wallet's backup.              |
 | **accept_stale_channel_monitors** | Explicit recovery mode to load despite mismatch, then heal via protocol + sync (use only in controlled recovery). |
 
 ## See also
