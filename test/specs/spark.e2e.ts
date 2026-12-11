@@ -347,7 +347,7 @@ describeSpark('Spark on local regtest', () => {
 
   ciIt('@spark_4 - Transfer Savings to Spark Spending at Normal speed', async () => {
     const fundingSats = 200_000;
-    const transferSats = fundingSats / 4;
+    const transferSats = 50_000;
     const depositAddress = await copySparkDepositAddress();
     // The copy toast covers the drawer button.
     await elementByText('Copied To Clipboard').waitForDisplayed({ reverse: true, timeout: 10_000 });
@@ -366,11 +366,9 @@ describeSpark('Spark on local regtest', () => {
       { id: 'TransferToSpending' },
       { anyVisible: [{ id: 'SpendingIntro-button' }] }
     );
-    await tapAndExpect(
-      { id: 'SpendingIntro-button' },
-      { anyVisible: [{ id: 'SpendingAmountQuarter' }] }
-    );
-    await tap('SpendingAmountQuarter');
+    await tapAndExpect({ id: 'SpendingIntro-button' }, { anyVisible: [{ id: 'N5' }] });
+    await elementById('N5').waitForEnabled();
+    await enterAmount(transferSats);
     await tapAndExpect(
       { id: 'SpendingAmountContinue' },
       {
@@ -465,11 +463,20 @@ describeSpark('Spark on local regtest', () => {
     await launchFreshApp();
     await expectSparkWalletBalances(savingsSats, 0);
     await openSparkConnection();
-    await expectTextWithin('SparkWithdrawal', payout.txid.slice(0, 8), { timeout: 90_000 });
+    expect(await getAmountUnder('SparkBalance')).toBe(0);
+    const withdrawal = elementById('SparkWithdrawal');
+    await browser.waitUntil(
+      async () => {
+        if (await withdrawal.isDisplayed()) return true;
+        await swipeFullScreen('up', { upStartYPercent: 0.65, upEndYPercent: 0.35 });
+        return false;
+      },
+      { timeout: 90_000, interval: 1_500, timeoutMsg: 'Spark did not display the withdrawal' }
+    );
+    await expectTextWithin('SparkWithdrawal', payout.txid.slice(0, 8));
     const withdrawals = $$(
       '//*[@resource-id="SparkWithdrawal"] | //XCUIElementTypeButton[@name="SparkWithdrawal"]'
     );
     expect(await withdrawals.length).toBe(1);
-    expect(await getAmountUnder('SparkBalance')).toBe(0);
   });
 });
