@@ -31,6 +31,17 @@ Both app revisions must include USDT support (iOS #884 / Android #1432 or their 
 
 For Android, set `ANDROID_SERIAL` to a dedicated test emulator. `prepareUsdtFixture()` installs its gateway port reverse. iOS uses host loopback directly. Do not reuse a funded mainnet app or reset another test suite's device.
 
+## Run direct on-chain send and receive
+
+After starting the fixture and building the apps with its endpoint settings, run the opt-in spec on a dedicated simulator or emulator:
+
+```bash
+BACKEND=regtest BITKIT_LOCAL_USDT=1 npm run e2e:ios -- --spec ./test/specs/usdt.e2e.ts
+BACKEND=regtest BITKIT_LOCAL_USDT=1 npm run e2e:android -- --spec ./test/specs/usdt.e2e.ts
+```
+
+Each case creates a new wallet. The fixture stays up between cases, and the spec checks exact token balances on the Arbitrum fork.
+
 ## Helpers for journeys
 
 `test/helpers/usdt.ts` provides:

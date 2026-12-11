@@ -14,7 +14,7 @@ import {
 import { tapAndExpect } from '../helpers/outcome';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
-import { fundUsdt, mineUsdtBlocks, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
+import { fundUsdt, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
 
 const describeUsdt = process.env.BITKIT_LOCAL_USDT === '1' ? describe : describe.skip;
 
@@ -43,12 +43,15 @@ async function fundWallet(amount: string, atomicAmount: bigint) {
   expect(address).toMatch(/^0x[0-9a-f]{40}$/i);
   expect(await usdtBalance(address)).toBe(0n);
 
-  const txid = await fundUsdt(address, amount);
-  await mineUsdtBlocks();
-  expect(await usdtBalance(address)).toBe(atomicAmount);
-
+  // Return to the wallet before funding so the receipt can be presented.
   await launchFreshApp();
   await openUsdtWallet();
+
+  const txid = await fundUsdt(address, amount);
+  expect(await usdtBalance(address)).toBe(atomicAmount);
+
+  const closeReceipt = driver.isAndroid ? 'Close' : 'ReceivedTransactionButton';
+  await tap(closeReceipt, { timeout: 120_000 });
   await expectUsdtBalance(atomicAmount);
   return { address, txid };
 }
@@ -78,10 +81,11 @@ describeUsdt('USDT on the local Arbitrum fork', () => {
   });
 
   ciIt('@usdt_2 - Send USDT on Arbitrum', async () => {
-    const startingBalance = 10_000_000n;
-    const sendAmount = 2;
-    const sendAtomicAmount = 2_000_000n;
-    const { address: sender } = await fundWallet('10', startingBalance);
+    const startingBalance = 100_000_000n;
+    // Leave room for first-send account deployment fees on the fork.
+    const sendAmount = 25;
+    const sendAtomicAmount = BigInt(sendAmount) * 1_000_000n;
+    const { address: sender } = await fundWallet('100', startingBalance);
     const recipient = `0x${randomBytes(20).toString('hex')}`;
     const recipientBefore = await usdtBalance(recipient);
 
