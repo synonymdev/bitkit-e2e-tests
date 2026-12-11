@@ -133,6 +133,19 @@ async function copySparkDepositAddress() {
   return address;
 }
 
+async function scrollToEndOfSparkDetails() {
+  const elementId = await elementById('SparkScrollView').elementId;
+  await browser.waitUntil(
+    async () =>
+      (await driver.execute('mobile: scrollGesture', {
+        elementId,
+        direction: 'down',
+        percent: 1,
+      })) === false,
+    { timeout: 15_000, timeoutMsg: 'Could not reach the end of the Spark details' }
+  );
+}
+
 async function getSparkDepositClaimFee(txid: string) {
   const deposit = elementById('SparkDeposit');
   const claimFee = elementByText('Claim fee', 'exact');
@@ -146,16 +159,7 @@ async function getSparkDepositClaimFee(txid: string) {
     { timeout: 90_000, interval: 1_500, timeoutMsg: 'Spark did not display the claimed deposit' }
   );
   if (driver.isAndroid) {
-    const elementId = await elementById('SparkScrollView').elementId;
-    await browser.waitUntil(
-      async () =>
-        (await driver.execute('mobile: scrollGesture', {
-          elementId,
-          direction: 'down',
-          percent: 1,
-        })) === false,
-      { timeout: 15_000, timeoutMsg: 'Could not reach the end of the Spark deposit history' }
-    );
+    await scrollToEndOfSparkDetails();
     // On a fresh wallet the history starts below the balance and ends at the bottom of this view.
     // Seeing both boundaries makes the row count include the entire history on Android.
     await expect(elementById('SparkBalance')).toBeDisplayed();
@@ -473,6 +477,8 @@ describeSpark('Spark on local regtest', () => {
       },
       { timeout: 90_000, interval: 1_500, timeoutMsg: 'Spark did not display the withdrawal' }
     );
+    // Compose can expose the row before its transaction ID scrolls into view.
+    if (driver.isAndroid) await scrollToEndOfSparkDetails();
     await expectTextWithin('SparkWithdrawal', payout.txid.slice(0, 8));
     const withdrawals = $$(
       '//*[@resource-id="SparkWithdrawal"] | //XCUIElementTypeButton[@name="SparkWithdrawal"]'
