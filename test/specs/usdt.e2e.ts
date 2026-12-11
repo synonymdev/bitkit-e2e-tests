@@ -9,7 +9,7 @@ import {
   getTextUnder,
   typeText,
 } from '../helpers/actions';
-import { tapAndExpect } from '../helpers/outcome';
+import { tapAndExpect, tapStationaryAndExpect } from '../helpers/outcome';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
 import { fundUsdt, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
@@ -46,7 +46,7 @@ async function fundWallet(amount: string, atomicAmount: bigint) {
     { anyVisible: [{ id: 'UsdtReceiveDetails' }] }
   );
   const addressId = driver.isAndroid ? 'UsdtReceiveAddress' : 'ReceiveOnchainAddress';
-  await tapAndExpect({ id: 'UsdtReceiveDetails' }, { anyVisible: [{ id: addressId }] });
+  await tapStationaryAndExpect({ id: 'UsdtReceiveDetails' }, { anyVisible: [{ id: addressId }] });
   const address = (await elementById(addressId).getText()).trim();
   expect(address).toMatch(/^0x[0-9a-f]{40}$/i);
   expect(await usdtBalance(address)).toBe(0n);
