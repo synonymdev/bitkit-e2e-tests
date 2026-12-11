@@ -349,6 +349,8 @@ describeSpark('Spark on local regtest', () => {
     const fundingSats = 200_000;
     const transferSats = fundingSats / 4;
     const depositAddress = await copySparkDepositAddress();
+    // The copy toast covers the drawer button.
+    await elementByText('Copied To Clipboard').waitForDisplayed({ reverse: true, timeout: 10_000 });
     await doNavigationClose();
     const savingsAddress = await getReceiveAddress('bitcoin');
     await swipeFullScreen('down');
@@ -427,9 +429,7 @@ describeSpark('Spark on local regtest', () => {
       ? $(
           '//*[@text="SPARK FEE"]/following-sibling::*[@resource-id="MoneyText" or .//*[@resource-id="MoneyText"]][1]/descendant-or-self::*[@resource-id="MoneyText"]'
         )
-      : $(
-          '//XCUIElementTypeStaticText[@label="Spark fee"]/following-sibling::XCUIElementTypeStaticText[1]'
-        );
+      : $('-ios predicate string:name == "SavingsSparkFee" AND label MATCHES ".*[0-9].*"');
     await fee.waitForDisplayed({ timeout: 90_000 });
     const quotedFeeSats = Number((await fee.getText()).replace(/[^\d]/g, ''));
     expect(quotedFeeSats).toBeGreaterThan(0);
