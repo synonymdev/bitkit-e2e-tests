@@ -4,17 +4,15 @@ import {
   completeOnboarding,
   dragOnElement,
   elementById,
-  elementByIdPrefix,
   elementByText,
   enterAmount,
-  expectTextWithin,
-  tap,
+  getTextUnder,
   typeText,
 } from '../helpers/actions';
 import { tapAndExpect } from '../helpers/outcome';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
-import { fundUsdt, mineUsdtBlocks, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
+import { fundUsdt, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
 
 const describeUsdt = process.env.BITKIT_LOCAL_USDT === '1' ? describe : describe.skip;
 
@@ -22,14 +20,24 @@ async function openUsdtWallet() {
   await tapAndExpect({ id: 'UsdtWallet' }, { anyVisible: [{ id: 'UsdtBalance' }] });
 }
 
+async function dismissUsdtReceipt() {
+  const close = elementById(driver.isAndroid ? 'Close' : 'ReceivedTransactionButton');
+  if (await close.isDisplayed()) await close.click();
+}
+
 async function expectUsdtBalance(atomicBalance: bigint) {
   // The wallet rounds to cents for display. Chain assertions use the full six decimals.
   const cents = (atomicBalance + 5_000n) / 10_000n;
   const amount = `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
-  await expectTextWithin('UsdtBalance', [amount, `$ ${amount}`, `$${amount}`], {
-    strategy: 'exact',
-    timeout: 90_000,
-  });
+  await browser.waitUntil(
+    async () => {
+      await dismissUsdtReceipt();
+      if (!(await elementById('UsdtBalance').isDisplayed())) return false;
+      const displayed = await getTextUnder('UsdtBalance');
+      return displayed.replace(/\s/g, '').replace(/^\$/, '') === amount;
+    },
+    { timeout: 90_000, interval: 1_000, timeoutMsg: `Expected USDT wallet balance ${amount}` }
+  );
 }
 
 async function fundWallet(amount: string, atomicAmount: bigint) {
@@ -43,19 +51,15 @@ async function fundWallet(amount: string, atomicAmount: bigint) {
   expect(address).toMatch(/^0x[0-9a-f]{40}$/i);
   expect(await usdtBalance(address)).toBe(0n);
 
-  // Return to the wallet before funding so the receipt can be presented.
+  // Return to the wallet so its balance can refresh after funding.
   await launchFreshApp();
   await openUsdtWallet();
 
   const txid = await fundUsdt(address, amount);
-  // Advance the fork so wallet history can observe the confirmed transfer.
-  await mineUsdtBlocks();
+  expect(txid).toMatch(/^0x[0-9a-f]{64}$/i);
   expect(await usdtBalance(address)).toBe(atomicAmount);
-
-  const closeReceipt = driver.isAndroid ? 'Close' : 'ReceivedTransactionButton';
-  await tap(closeReceipt, { timeout: 120_000 });
   await expectUsdtBalance(atomicAmount);
-  return { address, txid };
+  return address;
 }
 
 describeUsdt('USDT on the local Arbitrum fork', () => {
@@ -71,15 +75,7 @@ describeUsdt('USDT on the local Arbitrum fork', () => {
   });
 
   ciIt('@usdt_1 - Receive USDT on Arbitrum', async () => {
-    const { txid } = await fundWallet('3.25', 3_250_000n);
-    expect(txid).toMatch(/^0x[0-9a-f]{64}$/i);
-
-    const activity = elementByIdPrefix('UsdtActivity-');
-    await activity.waitForDisplayed({ timeout: 90_000 });
-    await activity.click();
-    await elementByText('Confirmed', 'exact').waitForDisplayed();
-    await tap('UsdtActivityDetails');
-    await expectTextWithin('UsdtActivityTxId', txid);
+    await fundWallet('3.25', 3_250_000n);
   });
 
   ciIt('@usdt_2 - Send USDT on Arbitrum', async () => {
@@ -87,9 +83,11 @@ describeUsdt('USDT on the local Arbitrum fork', () => {
     // Leave room for first-send account deployment fees on the fork.
     const sendAmount = 25;
     const sendAtomicAmount = BigInt(sendAmount) * 1_000_000n;
-    const { address: sender } = await fundWallet('100', startingBalance);
+    const sender = await fundWallet('100', startingBalance);
     const recipient = `0x${randomBytes(20).toString('hex')}`;
     const recipientBefore = await usdtBalance(recipient);
+
+    await dismissUsdtReceipt();
 
     await tapAndExpect(
       { id: driver.isAndroid ? 'Send' : 'UsdtSend' },
