@@ -427,7 +427,7 @@ describeSpark('Spark on local regtest', () => {
       ? $(
           '//*[@text="SPARK FEE"]/following-sibling::*[@resource-id="MoneyText" or .//*[@resource-id="MoneyText"]][1]/descendant-or-self::*[@resource-id="MoneyText"]'
         )
-      : $('-ios predicate string:name == "SavingsSparkFee" AND label MATCHES ".*[0-9].*"');
+      : $('-ios predicate string:name == "SavingsSparkFee" AND label MATCHES ".*[1-9].*"');
     await fee.waitForDisplayed({ timeout: 90_000 });
     const quotedFeeSats = Number((await fee.getText()).replace(/[^\d]/g, ''));
     expect(quotedFeeSats).toBeGreaterThan(0);
