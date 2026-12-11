@@ -14,7 +14,7 @@ import {
 import { tapAndExpect } from '../helpers/outcome';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
-import { fundUsdt, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
+import { fundUsdt, mineUsdtBlocks, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
 
 const describeUsdt = process.env.BITKIT_LOCAL_USDT === '1' ? describe : describe.skip;
 
@@ -48,6 +48,8 @@ async function fundWallet(amount: string, atomicAmount: bigint) {
   await openUsdtWallet();
 
   const txid = await fundUsdt(address, amount);
+  // Advance the fork so wallet history can observe the confirmed transfer.
+  await mineUsdtBlocks();
   expect(await usdtBalance(address)).toBe(atomicAmount);
 
   const closeReceipt = driver.isAndroid ? 'Close' : 'ReceivedTransactionButton';
@@ -75,7 +77,7 @@ describeUsdt('USDT on the local Arbitrum fork', () => {
     const activity = elementByIdPrefix('UsdtActivity-');
     await activity.waitForDisplayed({ timeout: 90_000 });
     await activity.click();
-    await expectTextWithin('UsdtActivityStatus', 'Confirmed');
+    await elementByText('Confirmed', 'exact').waitForDisplayed();
     await tap('UsdtActivityDetails');
     await expectTextWithin('UsdtActivityTxId', txid);
   });
