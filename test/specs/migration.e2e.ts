@@ -731,18 +731,62 @@ async function restoreRnWallet(
   console.info('→ Legacy RN wallet restored');
 }
 
+// A late payment can cover Home, the open drawer or Settings in the historical Android app.
+async function openAndroidRnSettings(): Promise<void> {
+  const receipt = 'ReceivedTransactionButton';
+  const screens = ['AdvancedSettings', 'DrawerSettings', 'HeaderMenu'];
+  let next = '';
+  let dismissed = false;
+  let remaining = screens;
+  while (true) {
+    await browser.waitUntil(
+      async () => {
+        for (const id of [receipt, ...remaining]) {
+          if (await elementById(id).isDisplayed()) {
+            next = id;
+            return true;
+          }
+        }
+        return false;
+      },
+      { timeout: 30_000, timeoutMsg: 'RN wallet did not advance to Settings' }
+    );
+    if (next === 'AdvancedSettings') return;
+    if (next === receipt) {
+      if (dismissed) throw new Error('RN receipt reappeared while opening Settings');
+      dismissed = true;
+      await dismissVisibleRnReceipt();
+      remaining = screens;
+      continue;
+    }
+
+    try {
+      await elementById(next).click();
+      remaining = screens.slice(0, screens.indexOf(next));
+    } catch (error) {
+      // A receipt can replace the selected control between the poll and click.
+      if (dismissed || !(await dismissVisibleRnReceipt())) throw error;
+      dismissed = true;
+      remaining = screens;
+    }
+  }
+}
+
 /**
  * Change Bitcoin address type in RN app settings
  * @param addressType - 'p2pkh' (legacy), 'p2sh' (nested segwit), or 'p2wpkh' (native segwit)
  */
 async function setRnAddressType(addressType: 'p2pkh' | 'p2sh' | 'p2wpkh'): Promise<void> {
   // Navigate to Settings > Advanced > Address Type
-  await tap('HeaderMenu');
-  await sleep(500);
-  await elementById('DrawerSettings').waitForDisplayed();
-  await tap('DrawerSettings');
-
-  await elementById('AdvancedSettings').waitForDisplayed();
+  if (driver.isAndroid) {
+    await openAndroidRnSettings();
+  } else {
+    await tap('HeaderMenu');
+    await sleep(500);
+    await elementById('DrawerSettings').waitForDisplayed();
+    await tap('DrawerSettings');
+    await elementById('AdvancedSettings').waitForDisplayed();
+  }
   await tap('AdvancedSettings');
 
   await elementById('AddressTypePreference').waitForDisplayed();
