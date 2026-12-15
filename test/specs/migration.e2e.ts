@@ -23,6 +23,7 @@ import {
   typeText,
   waitForSetupWalletScreenFinish,
   waitForWalletHome,
+  waitForWalletHomeCondition,
 } from '../helpers/actions';
 import {
   expectMigrationBalances,
@@ -256,10 +257,11 @@ describe('Wallet migration', () => {
       await handleMigrationFlow({ withSweep: false });
 
       // Verify migration and state persisted by the target.
-      await verifyMigration(balance);
+      await verifyMigration(balance, { deferBackup: driver.isAndroid });
       await driver.terminateApp(getAppId());
       await driver.activateApp(getAppId());
-      await verifyMigration(balance);
+      if (driver.isAndroid) await dismissBackgroundPaymentsTimedSheet();
+      await verifyMigration(balance, { deferBackup: driver.isAndroid });
     });
 
     // --------------------------------------------------------------------------
@@ -522,6 +524,8 @@ async function handleMigrationFlow({ withSweep = false }): Promise<void> {
   if (withSweep) {
     await handleSweepFlow();
   }
+  // Android defers the reminder while checking Home, including after relaunch.
+  if (driver.isAndroid) return;
   try {
     await dismissBackupTimedSheet();
   } catch {
@@ -585,12 +589,22 @@ async function verifyMigrationWithSweep(expectedBalance: number): Promise<void> 
   console.info('=== Verifying migration with sweep ===');
 
   // After sweep, we should have balance (original minus fees from sweep tx)
-  await elementById('TotalBalance').waitForDisplayed({ timeout: 30_000 });
+  if (driver.isAndroid) {
+    await waitForWalletHomeCondition(() => elementById('TotalBalance').isDisplayed(), {
+      deferBackup: true,
+      timeout: 180_000,
+    });
+  } else {
+    await elementById('TotalBalance').waitForDisplayed({ timeout: 30_000 });
+  }
 
   // Get actual balance
   const totalBalanceEl = await elementByIdWithin('TotalBalance-primary', 'MoneyText');
   const balanceText = await totalBalanceEl.getText();
   const actualBalance = parseInt(balanceText.replace(/\s/g, ''), 10);
+  if (driver.isAndroid && (!Number.isFinite(actualBalance) || !Number.isFinite(expectedBalance))) {
+    throw new Error('Could not read the balance before or after sweep');
+  }
   console.info(`→ Balance after sweep: ${actualBalance} sats (pre-sweep: ${expectedBalance})`);
 
   // Verify balance is close to expected (allow up to 10k sats for sweep fees)
