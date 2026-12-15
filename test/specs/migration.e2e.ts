@@ -784,8 +784,21 @@ async function fundRnWallet(sats: number): Promise<void> {
   await expectText(expectedBalance, { strategy: 'contains' });
   console.info(`→ Received ${sats} sats`);
 
-  // The receive celebration stays up with E2E=true and covers ActivityShort-1.
-  await dismissSheetRN();
+  await dismissRnPaymentIfShown();
+}
+
+// A receipt can cover the activity list, but Back on an unobstructed RN home screen
+// backgrounds the Android wallet. Only dismiss the receipt that owns this button.
+async function dismissRnPaymentIfShown(): Promise<void> {
+  if (!driver.isAndroid) return dismissSheetRN();
+
+  const button = elementById('ReceivedTransactionButton');
+  await sleep(500);
+  if (await button.isDisplayed()) {
+    await button.click();
+    await button.waitForDisplayed({ reverse: true });
+  }
+  await elementById('TotalBalance').waitForDisplayed();
 }
 
 /**
@@ -849,7 +862,7 @@ async function sendRnOnchain(
   await mineBlocks(1);
   await electrumClient?.waitForSync();
   await sleep(1000);
-  await dismissSheetRN();
+  await dismissRnPaymentIfShown();
   console.info(`→ Sent ${sats} sats`);
 }
 
