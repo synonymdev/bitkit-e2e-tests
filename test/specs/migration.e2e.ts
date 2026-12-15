@@ -806,13 +806,17 @@ async function fundRnWallet(sats: number): Promise<void> {
 async function dismissRnPaymentIfShown(): Promise<void> {
   if (!driver.isAndroid) return dismissSheetRN();
 
-  const button = elementById('ReceivedTransactionButton');
   await sleep(500);
-  if (await button.isDisplayed()) {
-    await button.click();
-    await button.waitForDisplayed({ reverse: true });
-  }
+  await dismissVisibleRnReceipt();
   await elementById('TotalBalance').waitForDisplayed();
+}
+
+async function dismissVisibleRnReceipt(): Promise<boolean> {
+  const button = elementById('ReceivedTransactionButton');
+  if (!(await button.isDisplayed())) return false;
+  await button.click();
+  await button.waitForDisplayed({ reverse: true });
+  return true;
 }
 
 /**
@@ -912,6 +916,8 @@ async function tagLatestTransaction(tag: string): Promise<void> {
       foundShort = true;
       break;
     } catch {
+      // The historical Android wallet can show the receipt after Home is already visible.
+      if (driver.isAndroid && (await dismissVisibleRnReceipt())) continue;
       console.info(`→ Scrolling to find latest transaction... (attempt ${attempt + 1})`);
       await swipeFullScreenRN('up');
       await swipeFullScreenRN('up');
