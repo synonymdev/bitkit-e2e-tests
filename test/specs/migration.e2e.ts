@@ -736,17 +736,20 @@ async function openAndroidRnSettings(): Promise<void> {
   const receipt = 'ReceivedTransactionButton';
   const screens = ['AdvancedSettings', 'DrawerSettings', 'HeaderMenu'];
   let dismissed = false;
-  let remaining = screens;
+  const taps = new Map<string, number>();
   while (true) {
     let next = '';
+    let stablePolls = 0;
     await browser.waitUntil(
       async () => {
-        for (const id of [receipt, ...remaining]) {
+        for (const id of [receipt, ...screens]) {
           if (await elementById(id).isDisplayed()) {
             // Home controls can be visible while the closing receipt still intercepts taps.
-            const stable = next === id;
+            stablePolls = next === id ? stablePolls + 1 : 1;
             next = id;
-            return id === receipt || stable;
+            // A tap can close the receipt instead of opening the drawer. Confirm the
+            // destination first and only retry a control still visible after two seconds.
+            return id === receipt || stablePolls >= (taps.has(id) ? 5 : 2);
           }
         }
         next = '';
@@ -759,18 +762,18 @@ async function openAndroidRnSettings(): Promise<void> {
       if (dismissed) throw new Error('RN receipt reappeared while opening Settings');
       dismissed = true;
       await dismissVisibleRnReceipt();
-      remaining = screens;
       continue;
     }
 
+    const count = taps.get(next) ?? 0;
+    if (count >= 2) throw new Error(`RN wallet did not advance after tapping ${next}`);
+    taps.set(next, count + 1);
     try {
       await elementById(next).click();
-      remaining = screens.slice(0, screens.indexOf(next));
     } catch (error) {
       // A receipt can replace the selected control between the poll and click.
       if (dismissed || !(await dismissVisibleRnReceipt())) throw error;
       dismissed = true;
-      remaining = screens;
     }
   }
 }
