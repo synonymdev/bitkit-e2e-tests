@@ -10,6 +10,7 @@ import {
   dragOnElement,
   elementById,
   elementByIdWithin,
+  elementByText,
   expectText,
   expectTextWithin,
   getAccessibleText,
@@ -936,10 +937,22 @@ async function tagLatestTransaction(tag: string): Promise<void> {
   // Add tag
   await tap('ActivityTag');
   await elementById('TagInput').waitForDisplayed();
-  const tagInput = await elementById('TagInput');
+  let tagInput = await elementById('TagInput');
   await tagInput.click(); // Focus the input
   await sleep(300);
   // Use addValue to type (triggers RN onChangeText properly)
+  if (driver.isAndroid) {
+    // The emulator keyboard can request contacts on first focus, covering the RN input.
+    const prompt = elementByText('Allow Android Keyboard (AOSP) to access your contacts?', 'exact');
+    const shown = await prompt.waitForDisplayed({ timeout: 3_000 }).catch(() => false);
+    if (shown) {
+      await elementById('com.android.permissioncontroller:id/permission_deny_button').click();
+      await prompt.waitForDisplayed({ reverse: true });
+      await elementById('TagInput').waitForDisplayed();
+      tagInput = await elementById('TagInput');
+      await tagInput.click();
+    }
+  }
   await tagInput.addValue(tag);
   await sleep(300);
   // Press Enter key to submit (keycode 66 = KEYCODE_ENTER)
