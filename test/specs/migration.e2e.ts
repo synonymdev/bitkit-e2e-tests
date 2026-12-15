@@ -735,21 +735,24 @@ async function restoreRnWallet(
 async function openAndroidRnSettings(): Promise<void> {
   const receipt = 'ReceivedTransactionButton';
   const screens = ['AdvancedSettings', 'DrawerSettings', 'HeaderMenu'];
-  let next = '';
   let dismissed = false;
   let remaining = screens;
   while (true) {
+    let next = '';
     await browser.waitUntil(
       async () => {
         for (const id of [receipt, ...remaining]) {
           if (await elementById(id).isDisplayed()) {
+            // Home controls can be visible while the closing receipt still intercepts taps.
+            const stable = next === id;
             next = id;
-            return true;
+            return id === receipt || stable;
           }
         }
+        next = '';
         return false;
       },
-      { timeout: 30_000, timeoutMsg: 'RN wallet did not advance to Settings' }
+      { timeout: 30_000, interval: 500, timeoutMsg: 'RN wallet did not advance to Settings' }
     );
     if (next === 'AdvancedSettings') return;
     if (next === receipt) {
