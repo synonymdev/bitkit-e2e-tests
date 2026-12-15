@@ -1809,16 +1809,45 @@ async function isTestIdDisplayed(testId: string): Promise<boolean> {
     .catch(() => false);
 }
 
+/** The first Lightning balance can queue these Android sheets in either order. */
+export async function dismissChannelPaymentIntros() {
+  const trigger = { triggerTimedSheet: true };
+  if (driver.isAndroid) {
+    const background = 'BackgroundPaymentsIntro-later';
+    const quickPay = 'QuickpayIntro-button';
+    try {
+      await triggerTimedSheetUnlessPresent(background, true, quickPay);
+    } catch (error) {
+      // The sheet can cover HeaderMenu during the navigation tap itself.
+      if (!(await isTestIdDisplayed(quickPay)) && !(await isTestIdDisplayed(background))) throw error;
+    }
+    if (await tryDismissQuickPayIntroIfVisible()) {
+      await dismissBackgroundPaymentsTimedSheet(trigger);
+      return;
+    }
+    await dismissBackgroundPaymentsTimedSheet();
+  } else {
+    await dismissBackgroundPaymentsTimedSheet(trigger);
+  }
+  await dismissQuickPayIntro(trigger);
+}
+
 /**
  * Timed sheets can already cover home after a deposit or a previous dismiss.
  * Do not HeaderMenu-trigger over them; wait for HeaderMenu/TotalBalance first.
  */
 async function triggerTimedSheetUnlessPresent(
   sheetId: string,
-  triggerTimedSheet: boolean
+  triggerTimedSheet: boolean,
+  alternateId?: string
 ): Promise<void> {
-  if (await isTestIdDisplayed(sheetId)) {
-    console.info(`→ ${sheetId} already visible, skipping HeaderMenu trigger`);
+  const label = alternateId ? `${sheetId} or ${alternateId}` : sheetId;
+  const isPresent = () =>
+    alternateId
+      ? elementByAnyId([sheetId, alternateId]).isDisplayed().catch(() => false)
+      : isTestIdDisplayed(sheetId);
+  if (await isPresent()) {
+    console.info(`→ ${label} already visible, skipping HeaderMenu trigger`);
     return;
   }
   if (await dismissInterveningSheets(sheetId)) return;
@@ -1828,33 +1857,41 @@ async function triggerTimedSheetUnlessPresent(
 
   await browser.waitUntil(
     async () =>
-      (await isTestIdDisplayed(sheetId)) ||
+      (await isPresent()) ||
       (await isTestIdDisplayed('UsdtIntroDecline')) ||
       (await isMoveToSparkShown()) ||
       (await isTestIdDisplayed('HeaderMenu')) ||
       (await isTestIdDisplayed('TotalBalance')),
     {
       timeout: 45_000,
-      timeoutMsg: `${sheetId} or home chrome (HeaderMenu/TotalBalance) not visible before timed-sheet trigger`,
+      timeoutMsg: `${label} or home chrome (HeaderMenu/TotalBalance) not visible before timed-sheet trigger`,
     }
   );
 
   if (await dismissInterveningSheets(sheetId)) return;
-  if (await isTestIdDisplayed(sheetId)) {
-    console.info(`→ ${sheetId} appeared while waiting, skipping HeaderMenu trigger`);
+  if (await isPresent()) {
+    console.info(`→ ${label} appeared while waiting, skipping HeaderMenu trigger`);
     return;
   }
 
   // A queued sheet can surface a moment after the previous dismiss.
   await sleep(700);
   if (await dismissInterveningSheets(sheetId)) return;
-  if (await isTestIdDisplayed(sheetId)) {
-    console.info(`→ ${sheetId} appeared after settle, skipping HeaderMenu trigger`);
+  if (await isPresent()) {
+    console.info(`→ ${label} appeared after settle, skipping HeaderMenu trigger`);
     return;
   }
 
   if (!(await isTestIdDisplayed('HeaderMenu'))) {
-    await elementById('HeaderMenu').waitForDisplayed({ timeout: 15_000 });
+    if (alternateId) {
+      await browser.waitUntil(
+        async () => (await isPresent()) || (await isTestIdDisplayed('HeaderMenu')),
+        { timeout: 15_000 }
+      );
+      if (await isPresent()) return;
+    } else {
+      await elementById('HeaderMenu').waitForDisplayed({ timeout: 15_000 });
+    }
   }
 
   await doTriggerTimedSheet();
@@ -1862,7 +1899,7 @@ async function triggerTimedSheetUnlessPresent(
   // Move to Spark outranks the other timed sheets, so the trigger can surface it instead of sheetId. Wait for
   // whichever shows first, so a run where sheetId shows does not also wait out the Move to Spark sheet.
   await browser
-    .waitUntil(async () => (await isTestIdDisplayed(sheetId)) || (await isMoveToSparkShown()), {
+    .waitUntil(async () => (await isPresent()) || (await isMoveToSparkShown()), {
       timeout: 3_000,
     })
     .catch(() => undefined);
