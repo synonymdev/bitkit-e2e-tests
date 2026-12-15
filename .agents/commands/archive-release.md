@@ -156,8 +156,22 @@ Match staging: network Electrum + Trezor bridge enabled.
 
 ```bash
 BACKEND=regtest TREZOR_BRIDGE=true ./scripts/build-android-apk.sh
-# → aut/bitkit_e2e.apk
+# → aut/bitkit_e2e.apk and aut/bitkit_e2e.mapping.txt
 ```
+
+Before uploading a minified APK, retain its mapping outside the temporary checkout and `aut/`.
+Index it by commit and APK digest so a rebuild cannot replace an older APK’s symbols.
+Keep mappings private, separate from public release assets.
+
+```bash
+apk_sha=$(shasum -a 256 aut/bitkit_e2e.apk | awk '{print $1}')
+mapping_dir="$HOME/.local/share/bitkit/e2e-mappings/$AND_SHA/$apk_sha"
+test -n "$apk_sha" && test -s aut/bitkit_e2e.mapping.txt || exit 1
+(umask 077 && mkdir -p "$mapping_dir" && cp aut/bitkit_e2e.mapping.txt "$mapping_dir/mapping.txt") || exit 1
+```
+
+For a historical Android branch that predates E2E shrinking, use `E2E_MINIFY=false`
+with the build command and omit the mapping step. Never rebuild a downloaded baseline.
 
 **iOS** (unless `--android-only`):
 

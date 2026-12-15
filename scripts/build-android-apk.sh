@@ -47,13 +47,23 @@ else
 fi
 echo "Building Android APK (BACKEND=$BACKEND, E2E_BACKEND=$E2E_BACKEND, TREZOR_BRIDGE=$TREZOR_BRIDGE, TREZOR_BRIDGE_URL=$TREZOR_BRIDGE_URL, GRADLE_TASK=$GRADLE_TASK)..."
 
+tasks=(":app:$GRADLE_TASK")
+case "$E2E_MINIFY" in
+  true)
+    # Older checkouts may leave a stale mapping. Require Gradle to resolve R8 for this variant.
+    tasks+=(":app:minify${GRADLE_TASK#assemble}WithR8")
+    ;;
+  false) ;;
+  *) echo "E2E_MINIFY must be true or false" >&2; exit 1 ;;
+esac
+
 pushd "$ANDROID_ROOT" >/dev/null
 E2E=true \
   E2E_BACKEND="$E2E_BACKEND" \
   GEO=false \
   TREZOR_BRIDGE="$TREZOR_BRIDGE" \
   TREZOR_BRIDGE_URL="$TREZOR_BRIDGE_URL" \
-  ./gradlew ":app:$GRADLE_TASK" --no-daemon --stacktrace
+  ./gradlew "${tasks[@]}" --no-daemon --stacktrace
 popd >/dev/null
 
 # Find the universal APK
