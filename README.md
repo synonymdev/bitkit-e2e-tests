@@ -68,6 +68,10 @@ If you have `bitkit-e2e-tests`, `bitkit-android`, and `bitkit-ios` checked out i
 ./scripts/build-ios-sim.sh
 ```
 
+The Android helper defaults to R8 and copies the matching `.mapping.txt` alongside the APK in `aut/`.
+Use `E2E_MINIFY=false ./scripts/build-android-apk.sh` for unminified diagnostics or older Android branches.
+The legacy RN build and downloaded migration baselines are unchanged.
+
 Optional backend selection (`BACKEND=local` is default and can be omitted):
 
 ```bash
