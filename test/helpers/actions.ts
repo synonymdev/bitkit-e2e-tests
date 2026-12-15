@@ -1117,10 +1117,15 @@ export async function restoreWallet(
   }
 
   // A restored wallet whose channels hold a balance gets the Move to Spark sheet once Spark connects, over home.
-  await browser.waitUntil(
-    async () => (await isTestIdDisplayed('TotalBalance-primary')) || (await isMoveToSparkShown()),
-    { timeout: 90_000, timeoutMsg: 'Wallet home did not show after restore' }
-  );
+  const homeOrSpark = async () =>
+    (await isTestIdDisplayed('TotalBalance-primary')) || (await isMoveToSparkShown());
+  const homeWait = { timeout: 90_000, timeoutMsg: 'Wallet home did not show after restore' };
+  if (driver.isAndroid && expectBackGroundPaymentsSheet) {
+    // RN restore can queue USDT after the initial check, behind Background Payments.
+    await waitForWalletHomeCondition(homeOrSpark, { ...homeWait, introHandled: declinedUsdt });
+  } else {
+    await browser.waitUntil(homeOrSpark, homeWait);
+  }
   await dismissMoveToSparkIntroIfShown();
   await elementById('TotalBalance-primary').waitForDisplayed({ timeout: 30_000 });
 }

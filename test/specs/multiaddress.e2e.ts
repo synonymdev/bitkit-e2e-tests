@@ -29,6 +29,7 @@ import {
   waitForToast,
   enterAmount,
   dismissQuickPayIntro,
+  tryDismissQuickPayIntroIfVisible,
   dismissBackgroundPaymentsTimedSheet,
   getAmountUnder,
 } from '../helpers/actions';
@@ -237,8 +238,10 @@ describe('@multi_address - Multi address', () => {
       await electrum?.waitForSync();
       await waitForToast('SpendingBalanceReadyToast');
 
+      // Android can show QuickPay first, hiding Home from the Background Payments trigger.
+      const quickPayFirst = driver.isAndroid && (await tryDismissQuickPayIntroIfVisible());
       await dismissBackgroundPaymentsTimedSheet({ triggerTimedSheet: true });
-      await dismissQuickPayIntro({ triggerTimedSheet: true });
+      if (!quickPayFirst) await dismissQuickPayIntro({ triggerTimedSheet: true });
 
       await checkChannelStatus({ size: formatSats(channelSize) });
 
