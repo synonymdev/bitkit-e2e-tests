@@ -133,7 +133,7 @@ async function sendPaymentToLnAddress(
 
   await waitForMainnetWalletReady({
     logPrefix: 'LN',
-    lightningConnection: useSpark ? 'Using Spark' : 'Open',
+    readiness: useSpark ? 'spark' : 'standard',
   });
 
   console.info(`→ [LN] Entering address: ${receiver.lnAddress}`);
