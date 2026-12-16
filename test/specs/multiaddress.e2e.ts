@@ -28,8 +28,7 @@ import {
   elementByText,
   waitForToast,
   enterAmount,
-  dismissQuickPayIntro,
-  dismissBackgroundPaymentsTimedSheet,
+  dismissChannelPaymentIntros,
   getAmountUnder,
 } from '../helpers/actions';
 import { ciIt } from '../helpers/suite';
@@ -237,8 +236,7 @@ describe('@multi_address - Multi address', () => {
       await electrum?.waitForSync();
       await waitForToast('SpendingBalanceReadyToast');
 
-      await dismissBackgroundPaymentsTimedSheet({ triggerTimedSheet: true });
-      await dismissQuickPayIntro({ triggerTimedSheet: true });
+      await dismissChannelPaymentIntros();
 
       await checkChannelStatus({ size: formatSats(channelSize) });
 
