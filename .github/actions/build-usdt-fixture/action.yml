@@ -1,0 +1,45 @@
+name: Build pinned USDT fixture
+description: Build the local Arbitrum fixture with read-only access to the pinned gateway source
+inputs:
+  e2e-directory:
+    description: Path to the E2E checkout relative to the workspace
+    default: .
+  service-token:
+    description: Read-only token for synonymdev/bitkit-usdt-service
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Resolve the pinned USDT service revision
+      id: pins
+      shell: bash
+      working-directory: ${{ inputs.e2e-directory }}
+      env:
+        USDT_SERVICE_READ_TOKEN: ${{ inputs.service-token }}
+      run: |
+        if [[ -z "$USDT_SERVICE_READ_TOKEN" ]]; then
+          echo '::error::Set the USDT_SERVICE_READ_TOKEN Actions secret to a credential with read access to bitkit-usdt-service.'
+          exit 1
+        fi
+        ./scripts/usdt-fixture prepare
+        revision="$(jq -er '.service | select(test("^[a-f0-9]{40}$"))' .cache/usdt-infra/usdt/pins.json)"
+        echo "service-revision=$revision" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/checkout@v7
+      with:
+        repository: synonymdev/bitkit-usdt-service
+        ref: ${{ steps.pins.outputs.service-revision }}
+        token: ${{ inputs.service-token }}
+        path: ${{ inputs.e2e-directory }}/.cache/usdt-infra/.usdt/sources/service
+        persist-credentials: false
+
+    - name: Build fixture images
+      shell: bash
+      working-directory: ${{ inputs.e2e-directory }}
+      run: ./scripts/usdt-fixture build
+
+    - name: Remove private build inputs
+      if: always() && steps.pins.outcome == 'success'
+      shell: bash
+      working-directory: ${{ inputs.e2e-directory }}
+      run: rm -rf -- .cache/usdt-infra/.usdt/sources/service .cache/usdt-infra/.usdt/build/service

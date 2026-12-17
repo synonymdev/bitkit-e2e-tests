@@ -4,27 +4,49 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 INFRA=${BITKIT_DOCKER_ROOT:-$ROOT/.cache/usdt-infra}
 REV=$(tr -d '[:space:]' < "$ROOT/USDT_INFRA_REVISION")
 
-if [ "${1:-help}" = build ]; then
-  if [ ! -d "$INFRA" ]; then
-    mkdir -p "$INFRA"
-    git -C "$INFRA" init
-    git -C "$INFRA" remote add origin https://github.com/synonymdev/bitkit-docker.git
-  fi
-  if [ -z "${BITKIT_DOCKER_ROOT:-}" ]; then
-    if [ -n "$(git -C "$INFRA" status --porcelain)" ]; then
-      echo 'Infrastructure checkout has local edits; preserve them before building.' >&2
-      exit 1
+command=${1:-help}
+case "$command" in
+  prepare|build)
+    if [ ! -d "$INFRA" ]; then
+      mkdir -p "$INFRA"
+      git -C "$INFRA" init
+      git -C "$INFRA" remote add origin https://github.com/synonymdev/bitkit-docker.git
     fi
-    git -C "$INFRA" fetch --depth 1 origin "$REV"
-    git -C "$INFRA" checkout --detach "$REV"
-  fi
-fi
+    if [ -z "${BITKIT_DOCKER_ROOT:-}" ]; then
+      if [ -n "$(git -C "$INFRA" status --porcelain)" ]; then
+        echo 'Infrastructure checkout has local edits; preserve them before building.' >&2
+        exit 1
+      fi
+      git -C "$INFRA" fetch --depth 1 origin "$REV"
+      git -C "$INFRA" checkout --detach "$REV"
+    fi
+  ;;
+esac
 if ! git -C "$INFRA" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  echo 'Run ./scripts/usdt-fixture build first.' >&2
+  echo 'Run ./scripts/usdt-fixture prepare or build first.' >&2
   exit 1
 fi
 if [ "$(git -C "$INFRA" rev-parse HEAD)" != "$REV" ]; then
   echo "Use bitkit-docker revision $REV (see USDT_INFRA_REVISION)." >&2
   exit 1
 fi
-exec "$INFRA/usdt-fixture" "$@"
+case "$command" in
+  prepare) exit 0 ;;
+  ci-up)
+    ARBITRUM_RPC_URL=${ARBITRUM_RPC_URL:-https://arbitrum.gateway.tenderly.co}
+    if [[ "$ARBITRUM_RPC_URL" != https://* || "$ARBITRUM_RPC_URL" == *$'\n'* || "$ARBITRUM_RPC_URL" == *$'\r'* ]]; then
+      echo 'ARBITRUM_RPC_URL must be an HTTPS Arbitrum archive endpoint.' >&2
+      exit 1
+    fi
+    secret_file=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/bitkit-usdt-rpc.XXXXXX")
+    trap 'rm -f -- "$secret_file"' EXIT
+    printf 'ARBITRUM_RPC_URL=%s\n' "$ARBITRUM_RPC_URL" > "$secret_file"
+    unset ARBITRUM_RPC_URL
+    # The fixture reads this file during startup, before its health check succeeds.
+    USDT_TEST_ENV_FILE="$secret_file" "$INFRA/usdt-fixture" up
+    ;;
+  ci-logs)
+    docker compose --file "$INFRA/docker-compose.yml" --project-name "${USDT_PROJECT:-usdt-fixture}" --profile usdt logs --tail 200 usdt-fixture usdt-node usdt-alto
+    ;;
+  *) exec "$INFRA/usdt-fixture" "$@" ;;
+esac
