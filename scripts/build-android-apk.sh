@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build the Bitkit Android debug APK from ../bitkit-android and copy into aut/
+# Build the Bitkit Android E2E APK from ../bitkit-android and copy into aut/
 #
 # Inputs/roots:
 # - E2E root: this repo (bitkit-e2e-tests)
 # - Android root: $ANDROID_ROOT, or ../bitkit-android if unset
 #
 # Output:
-# - Copies dev/regtest debug APK -> aut/bitkit_e2e.apk
-# - Copies mainnet debug APK -> aut/bitkit_e2e_mainnet.apk
+# - Copies dev/regtest E2E APK -> aut/bitkit_e2e.apk
+# - Copies mainnet E2E APK -> aut/bitkit_e2e_mainnet.apk
 #
 # Requirements:
 # - Android SDK/NDK as required by the project, Gradle wrapper
@@ -24,6 +24,7 @@ E2E_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID_ROOT="${ANDROID_ROOT:-$(cd "$E2E_ROOT/../bitkit-android" && pwd)}"
 
 BACKEND="${BACKEND:-local}"
+export E2E_MINIFY="${E2E_MINIFY:-true}"
 TREZOR_BRIDGE="${TREZOR_BRIDGE:-false}"
 TREZOR_BRIDGE_URL="${TREZOR_BRIDGE_URL:-http://10.0.2.2:21325}"
 E2E_BACKEND="local"
@@ -46,13 +47,23 @@ else
 fi
 echo "Building Android APK (BACKEND=$BACKEND, E2E_BACKEND=$E2E_BACKEND, TREZOR_BRIDGE=$TREZOR_BRIDGE, TREZOR_BRIDGE_URL=$TREZOR_BRIDGE_URL, GRADLE_TASK=$GRADLE_TASK)..."
 
+tasks=(":app:$GRADLE_TASK")
+case "$E2E_MINIFY" in
+  true)
+    # Older checkouts may leave a stale mapping. Require Gradle to resolve R8 for this variant.
+    tasks+=(":app:minify${GRADLE_TASK#assemble}WithR8")
+    ;;
+  false) ;;
+  *) echo "E2E_MINIFY must be true or false" >&2; exit 1 ;;
+esac
+
 pushd "$ANDROID_ROOT" >/dev/null
 E2E=true \
   E2E_BACKEND="$E2E_BACKEND" \
   GEO=false \
   TREZOR_BRIDGE="$TREZOR_BRIDGE" \
   TREZOR_BRIDGE_URL="$TREZOR_BRIDGE_URL" \
-  ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace
+  ./gradlew "${tasks[@]}" --no-daemon --stacktrace
 popd >/dev/null
 
 # Find the universal APK
@@ -67,5 +78,16 @@ fi
 
 OUT="$E2E_ROOT/aut"
 mkdir -p "$OUT"
+MAPPING="$ANDROID_ROOT/app/build/outputs/mapping/$APK_VARIANT_DIR/mapping.txt"
+OUT_MAPPING="$OUT/${OUT_FILENAME%.apk}.mapping.txt"
+if [[ "$E2E_MINIFY" == true ]]; then
+  if [[ ! -s "$MAPPING" ]]; then
+    echo "Missing R8 mapping. Update bitkit-android or use E2E_MINIFY=false for debug." >&2
+    exit 1
+  fi
+  cp -f "$MAPPING" "$OUT_MAPPING"
+else
+  rm -f "$OUT_MAPPING"
+fi
 cp -f "$APK_PATH" "$OUT/$OUT_FILENAME"
 echo "Android APK copied to: $OUT/$OUT_FILENAME (from $(basename "$APK_PATH"))"

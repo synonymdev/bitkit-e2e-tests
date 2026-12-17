@@ -10,6 +10,7 @@ import {
   dragOnElement,
   elementById,
   elementByIdWithin,
+  elementByText,
   expectText,
   expectTextWithin,
   getAccessibleText,
@@ -23,6 +24,7 @@ import {
   typeText,
   waitForSetupWalletScreenFinish,
   waitForWalletHome,
+  waitForWalletHomeCondition,
 } from '../helpers/actions';
 import {
   expectMigrationBalances,
@@ -256,10 +258,11 @@ describe('Wallet migration', () => {
       await handleMigrationFlow({ withSweep: false });
 
       // Verify migration and state persisted by the target.
-      await verifyMigration(balance);
+      await verifyMigration(balance, { deferBackup: driver.isAndroid });
       await driver.terminateApp(getAppId());
       await driver.activateApp(getAppId());
-      await verifyMigration(balance);
+      if (driver.isAndroid) await dismissBackgroundPaymentsTimedSheet();
+      await verifyMigration(balance, { deferBackup: driver.isAndroid });
     });
 
     // --------------------------------------------------------------------------
@@ -522,6 +525,8 @@ async function handleMigrationFlow({ withSweep = false }): Promise<void> {
   if (withSweep) {
     await handleSweepFlow();
   }
+  // Android defers the reminder while checking Home, including after relaunch.
+  if (driver.isAndroid) return;
   try {
     await dismissBackupTimedSheet();
   } catch {
@@ -585,12 +590,22 @@ async function verifyMigrationWithSweep(expectedBalance: number): Promise<void> 
   console.info('=== Verifying migration with sweep ===');
 
   // After sweep, we should have balance (original minus fees from sweep tx)
-  await elementById('TotalBalance').waitForDisplayed({ timeout: 30_000 });
+  if (driver.isAndroid) {
+    await waitForWalletHomeCondition(() => elementById('TotalBalance').isDisplayed(), {
+      deferBackup: true,
+      timeout: 180_000,
+    });
+  } else {
+    await elementById('TotalBalance').waitForDisplayed({ timeout: 30_000 });
+  }
 
   // Get actual balance
   const totalBalanceEl = await elementByIdWithin('TotalBalance-primary', 'MoneyText');
   const balanceText = await totalBalanceEl.getText();
   const actualBalance = parseInt(balanceText.replace(/\s/g, ''), 10);
+  if (driver.isAndroid && (!Number.isFinite(actualBalance) || !Number.isFinite(expectedBalance))) {
+    throw new Error('Could not read the balance before or after sweep');
+  }
   console.info(`→ Balance after sweep: ${actualBalance} sats (pre-sweep: ${expectedBalance})`);
 
   // Verify balance is close to expected (allow up to 10k sats for sweep fees)
@@ -716,18 +731,68 @@ async function restoreRnWallet(
   console.info('→ Legacy RN wallet restored');
 }
 
+// A late payment can cover Home, the open drawer or Settings in the historical Android app.
+async function openAndroidRnSettings(): Promise<void> {
+  const receipt = 'ReceivedTransactionButton';
+  const screens = ['AdvancedSettings', 'DrawerSettings', 'HeaderMenu'];
+  let dismissed = false;
+  const taps = new Map<string, number>();
+  while (true) {
+    let next = '';
+    let stablePolls = 0;
+    await browser.waitUntil(
+      async () => {
+        for (const id of [receipt, ...screens]) {
+          if (await elementById(id).isDisplayed()) {
+            // Home controls can be visible while the closing receipt still intercepts taps.
+            stablePolls = next === id ? stablePolls + 1 : 1;
+            next = id;
+            // A tap can close the receipt instead of opening the drawer. Confirm the
+            // destination first and only retry a control still visible after two seconds.
+            return id === receipt || stablePolls >= (taps.has(id) ? 5 : 2);
+          }
+        }
+        next = '';
+        return false;
+      },
+      { timeout: 30_000, interval: 500, timeoutMsg: 'RN wallet did not advance to Settings' }
+    );
+    if (next === 'AdvancedSettings') return;
+    if (next === receipt) {
+      if (dismissed) throw new Error('RN receipt reappeared while opening Settings');
+      dismissed = true;
+      await dismissVisibleRnReceipt();
+      continue;
+    }
+
+    const count = taps.get(next) ?? 0;
+    if (count >= 2) throw new Error(`RN wallet did not advance after tapping ${next}`);
+    taps.set(next, count + 1);
+    try {
+      await elementById(next).click();
+    } catch (error) {
+      // A receipt can replace the selected control between the poll and click.
+      if (dismissed || !(await dismissVisibleRnReceipt())) throw error;
+      dismissed = true;
+    }
+  }
+}
+
 /**
  * Change Bitcoin address type in RN app settings
  * @param addressType - 'p2pkh' (legacy), 'p2sh' (nested segwit), or 'p2wpkh' (native segwit)
  */
 async function setRnAddressType(addressType: 'p2pkh' | 'p2sh' | 'p2wpkh'): Promise<void> {
   // Navigate to Settings > Advanced > Address Type
-  await tap('HeaderMenu');
-  await sleep(500);
-  await elementById('DrawerSettings').waitForDisplayed();
-  await tap('DrawerSettings');
-
-  await elementById('AdvancedSettings').waitForDisplayed();
+  if (driver.isAndroid) {
+    await openAndroidRnSettings();
+  } else {
+    await tap('HeaderMenu');
+    await sleep(500);
+    await elementById('DrawerSettings').waitForDisplayed();
+    await tap('DrawerSettings');
+    await elementById('AdvancedSettings').waitForDisplayed();
+  }
   await tap('AdvancedSettings');
 
   await elementById('AddressTypePreference').waitForDisplayed();
@@ -784,8 +849,25 @@ async function fundRnWallet(sats: number): Promise<void> {
   await expectText(expectedBalance, { strategy: 'contains' });
   console.info(`→ Received ${sats} sats`);
 
-  // The receive celebration stays up with E2E=true and covers ActivityShort-1.
-  await dismissSheetRN();
+  await dismissRnPaymentIfShown();
+}
+
+// A receipt can cover the activity list, but Back on an unobstructed RN home screen
+// backgrounds the Android wallet. Only dismiss the receipt that owns this button.
+async function dismissRnPaymentIfShown(): Promise<void> {
+  if (!driver.isAndroid) return dismissSheetRN();
+
+  await sleep(500);
+  await dismissVisibleRnReceipt();
+  await elementById('TotalBalance').waitForDisplayed();
+}
+
+async function dismissVisibleRnReceipt(): Promise<boolean> {
+  const button = elementById('ReceivedTransactionButton');
+  if (!(await button.isDisplayed())) return false;
+  await button.click();
+  await button.waitForDisplayed({ reverse: true });
+  return true;
 }
 
 /**
@@ -849,7 +931,7 @@ async function sendRnOnchain(
   await mineBlocks(1);
   await electrumClient?.waitForSync();
   await sleep(1000);
-  await dismissSheetRN();
+  await dismissRnPaymentIfShown();
   console.info(`→ Sent ${sats} sats`);
 }
 
@@ -885,6 +967,8 @@ async function tagLatestTransaction(tag: string): Promise<void> {
       foundShort = true;
       break;
     } catch {
+      // The historical Android wallet can show the receipt after Home is already visible.
+      if (driver.isAndroid && (await dismissVisibleRnReceipt())) continue;
       console.info(`→ Scrolling to find latest transaction... (attempt ${attempt + 1})`);
       await swipeFullScreenRN('up');
       await swipeFullScreenRN('up');
@@ -903,10 +987,22 @@ async function tagLatestTransaction(tag: string): Promise<void> {
   // Add tag
   await tap('ActivityTag');
   await elementById('TagInput').waitForDisplayed();
-  const tagInput = await elementById('TagInput');
+  let tagInput = await elementById('TagInput');
   await tagInput.click(); // Focus the input
   await sleep(300);
   // Use addValue to type (triggers RN onChangeText properly)
+  if (driver.isAndroid) {
+    // The emulator keyboard can request contacts on first focus, covering the RN input.
+    const prompt = elementByText('Allow Android Keyboard (AOSP) to access your contacts?', 'exact');
+    const shown = await prompt.waitForDisplayed({ timeout: 3_000 }).catch(() => false);
+    if (shown) {
+      await elementById('com.android.permissioncontroller:id/permission_deny_button').click();
+      await prompt.waitForDisplayed({ reverse: true });
+      await elementById('TagInput').waitForDisplayed();
+      tagInput = await elementById('TagInput');
+      await tagInput.click();
+    }
+  }
   await tagInput.addValue(tag);
   await sleep(300);
   // Press Enter key to submit (keycode 66 = KEYCODE_ENTER)
