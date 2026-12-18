@@ -149,7 +149,7 @@ def render_e2e_local_nightly_message() -> str:
         result = os.environ.get(variable)
         if result:
             jobs[job] = result
-    jobs["e2e-spark"] = os.environ.get("E2E_TESTS_RESULT", "unknown")
+    jobs[os.environ.get("E2E_TESTS_JOB", "e2e-spark")] = os.environ.get("E2E_TESTS_RESULT", "unknown")
     return _render_message(
         kind="local nightly",
         overall_result=os.environ.get("LOCAL_NIGHTLY_RESULT", "unknown"),

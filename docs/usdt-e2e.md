@@ -31,6 +31,23 @@ Both app revisions must include USDT support (iOS #884 / Android #1432 or their 
 
 For Android, set `ANDROID_SERIAL` to a dedicated test emulator. `prepareUsdtFixture()` installs its gateway port reverse. iOS uses host loopback directly. Do not reuse a funded mainnet app or reset another test suite's device.
 
+## Run direct on-chain send and receive
+
+After starting the fixture and building the apps with its endpoint settings, run the opt-in spec on a dedicated simulator or emulator:
+
+```bash
+BACKEND=regtest BITKIT_LOCAL_USDT=1 npm run e2e:ios -- --spec ./test/specs/usdt.e2e.ts
+BACKEND=regtest BITKIT_LOCAL_USDT=1 npm run e2e:android -- --spec ./test/specs/usdt.e2e.ts
+```
+
+Each case creates a new wallet. The fixture stays up between cases, and the spec checks exact token balances on the Arbitrum fork.
+
+## Run in the local nightly workflows
+
+Dispatch `e2e-local-nightly.yml` in each app repository from its matching feature branch. The workflows select the same-named branch in `bitkit-e2e-tests` when it exists. Set `e2e_branch` to an explicit branch to require that branch.
+
+Android runs the USDT and Spark shards in parallel on separate runners. iOS reuses the Spark simulator build and runs the suites in sequence on the same Mac mini. The fixture uses the public Tenderly archive RPC by default. Set the optional `ARBITRUM_RPC_URL` Actions secret to use a dedicated archive endpoint. Both app repositories need access to a read-only `USDT_SERVICE_READ_TOKEN` Actions secret for the pinned private gateway source. The gateway image stays on the runner that builds and uses it.
+
 ## Helpers for journeys
 
 `test/helpers/usdt.ts` provides:
