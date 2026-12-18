@@ -8,12 +8,15 @@ export interface UsdtFixtureStatus {
   urls: Record<'node' | 'alto' | 'gateway' | 'control', string>;
 }
 
-export async function usdtFixture<T>(method: string, params: unknown[] = []): Promise<T> {
-  const endpoint = process.env.USDT_FIXTURE_URL;
+async function localUsdtRpc<T>(
+  endpoint: string | undefined,
+  method: string,
+  params: unknown[]
+): Promise<T> {
   if (!endpoint) throw new Error('Start scripts/usdt-fixture up and load its env output first');
   const url = new URL(endpoint);
   if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname)) {
-    throw new Error('USDT fixture controls must use localhost HTTP');
+    throw new Error('USDT fixture endpoints must use localhost HTTP');
   }
   const response = await fetch(url, {
     method: 'POST',
@@ -25,6 +28,10 @@ export async function usdtFixture<T>(method: string, params: unknown[] = []): Pr
   const body = (await response.json()) as { result: T; error?: { message: string } };
   if (body.error) throw new Error(body.error.message);
   return body.result;
+}
+
+export function usdtFixture<T>(method: string, params: unknown[] = []): Promise<T> {
+  return localUsdtRpc<T>(process.env.USDT_FIXTURE_URL, method, params);
 }
 
 /** Call before wallet setup; never reset the chain in the middle of a recovery journey. */
@@ -61,6 +68,72 @@ export const fundUsdt = (address: string, amount: string) =>
 /** Atomic units, suitable for exact balance and fee assertions. */
 export const usdtBalance = async (address: string) =>
   BigInt(await usdtFixture<string>('balance', [address]));
+
+const USDT_TOKEN = '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9';
+const USDT_PAYMASTER = '0x888888888888ec68a58ab8094cc1ad20ba3d2402';
+// Keccak-256 of Transfer(address,address,uint256).
+const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+// Keccak-256 of UserOperationSponsored(bytes32,address,uint8,address,uint256,uint256).
+const SPONSORED_TOPIC = '0x7a270f29ae17e8e2304ff1245deb50c3b6206bca82928d904f3e284d35c5ffd2';
+
+type ChainLog = { transactionHash: string; address: string; topics: string[]; data: string };
+
+function addressTopic(address: string) {
+  return `0x${address.slice(2).toLowerCase().padStart(64, '0')}`;
+}
+
+export async function usdtForkBlock() {
+  return (await usdtFixture<UsdtFixtureStatus>('status')).block;
+}
+
+/** Read the fee from the paymaster event in the receipt for this exact transfer. */
+export async function settledUsdtFee(
+  sender: string,
+  recipient: string,
+  amount: bigint,
+  fromBlock: string
+): Promise<bigint> {
+  const endpoint = process.env.USDT_RPC_URL;
+  const senderTopic = addressTopic(sender);
+  const transfers = await localUsdtRpc<ChainLog[]>(endpoint, 'eth_getLogs', [
+    {
+      address: USDT_TOKEN,
+      fromBlock,
+      toBlock: await usdtForkBlock(),
+      topics: [TRANSFER_TOPIC, senderTopic, addressTopic(recipient)],
+    },
+  ]);
+  if (transfers.length !== 1 || BigInt(transfers[0].data) !== amount) {
+    throw new Error('Expected exactly one USDT transfer for this sender, recipient and amount');
+  }
+  const txid = transfers[0].transactionHash;
+  const receipt = await localUsdtRpc<{ logs: ChainLog[] } | null>(
+    endpoint,
+    'eth_getTransactionReceipt',
+    [txid]
+  );
+  const sponsorships = receipt?.logs.filter(
+    (log) =>
+      log.address.toLowerCase() === USDT_PAYMASTER &&
+      log.topics[0]?.toLowerCase() === SPONSORED_TOPIC &&
+      log.topics[2]?.toLowerCase() === senderTopic
+  );
+  if (sponsorships?.length !== 1) {
+    throw new Error(`Expected one paymaster event for the sender in ${txid}`);
+  }
+  // The unindexed words are mode, token, amount paid and exchange rate.
+  const words = /^0x([\da-f]{64})([\da-f]{64})([\da-f]{64})[\da-f]{64}$/i.exec(
+    sponsorships[0].data
+  );
+  if (
+    !words ||
+    BigInt(`0x${words[1]}`) !== 1n ||
+    `0x${words[2].toLowerCase()}` !== addressTopic(USDT_TOKEN)
+  ) {
+    throw new Error(`Expected a USDT token payment in the paymaster event for ${txid}`);
+  }
+  return BigInt(`0x${words[3]}`);
+}
 
 export const setUsdtProvider = (
   mode: 'healthy' | 'unavailable' | 'expired' | 'invalid-signature'

@@ -12,7 +12,13 @@ import {
 import { tapAndExpect, tapStationaryAndExpect } from '../helpers/outcome';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
-import { fundUsdt, prepareUsdtFixture, usdtBalance } from '../helpers/usdt';
+import {
+  fundUsdt,
+  prepareUsdtFixture,
+  settledUsdtFee,
+  usdtBalance,
+  usdtForkBlock,
+} from '../helpers/usdt';
 
 const describeUsdt = process.env.BITKIT_LOCAL_USDT === '1' ? describe : describe.skip;
 
@@ -104,13 +110,16 @@ describeUsdt('USDT on the local Arbitrum fork', () => {
       { id: 'UsdtReview' },
       { anyVisible: [{ id: 'UsdtConfirm' }], timeout: 90_000 }
     );
+    const fromBlock = await usdtForkBlock();
     await dragOnElement('GRAB', 'right', 0.95);
     await elementById('UsdtSendSuccess').waitForDisplayed({ timeout: 120_000 });
 
     expect((await usdtBalance(recipient)) - recipientBefore).toBe(sendAtomicAmount);
-    const senderAfter = await usdtBalance(sender);
-    expect(startingBalance - senderAfter).toBeGreaterThan(sendAtomicAmount);
+    const fee = await settledUsdtFee(sender, recipient, sendAtomicAmount, fromBlock);
+    expect(fee).toBeGreaterThan(0n);
+    const expectedSenderBalance = startingBalance - sendAtomicAmount - fee;
+    expect(await usdtBalance(sender)).toBe(expectedSenderBalance);
     await elementByText('Close', 'exact').click();
-    await expectUsdtBalance(senderAfter);
+    await expectUsdtBalance(expectedSenderBalance);
   });
 });
