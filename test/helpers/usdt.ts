@@ -95,14 +95,18 @@ export async function settledUsdtFee(
 ): Promise<bigint> {
   const endpoint = process.env.USDT_RPC_URL;
   const senderTopic = addressTopic(sender);
-  const transfers = await localUsdtRpc<ChainLog[]>(endpoint, 'eth_getLogs', [
+  const recipientTransfers = await localUsdtRpc<ChainLog[]>(endpoint, 'eth_getLogs', [
     {
       address: USDT_TOKEN,
       fromBlock,
       toBlock: await usdtForkBlock(),
-      topics: [TRANSFER_TOPIC, senderTopic, addressTopic(recipient)],
+      // The fixture gateway accepts only one indexed address filter.
+      topics: [TRANSFER_TOPIC, null, addressTopic(recipient)],
     },
   ]);
+  const transfers = recipientTransfers.filter(
+    (log) => log.topics[1]?.toLowerCase() === senderTopic
+  );
   if (transfers.length !== 1 || BigInt(transfers[0].data) !== amount) {
     throw new Error('Expected exactly one USDT transfer for this sender, recipient and amount');
   }
