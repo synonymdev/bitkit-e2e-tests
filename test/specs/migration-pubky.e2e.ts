@@ -61,7 +61,9 @@ describe('Native Pubky migration', function () {
             throw new Error('Clean installation or Pubky wallet restore failed');
           });
         } else {
-          await waitForBackup();
+          // Android 3.2.0 keeps scheduling wallet and settings backups after adding
+          // contacts. Allow five minutes total for every category to be synced at once.
+          await waitForBackup(driver.isAndroid ? { retryTimeoutMs: 270_000 } : undefined);
           await installNativeMigrationTarget('upgrade');
         }
         const phase = method === 'restore' ? 'wallet restoration' : 'app upgrade';

@@ -2315,14 +2315,14 @@ export async function attemptRefreshOnHomeScreen() {
   await sleep(2000); // wait for the app to settle
 }
 
-export async function waitForBackup() {
+export async function waitForBackup({ retryTimeoutMs = 60_000 } = {}) {
   await openSettings('security');
   await tap('BackupSettings');
   try {
     await elementById('AllSynced').waitForDisplayed();
   } catch {
     console.info('waitForBackup: AllSynced not found, retrying...');
-    await elementById('AllSynced').waitForDisplayed({ timeout: 60_000 });
+    await elementById('AllSynced').waitForDisplayed({ timeout: retryTimeoutMs });
   }
   await doNavigationClose();
 }

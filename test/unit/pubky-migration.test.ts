@@ -4,6 +4,47 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { waitForBackup } from '../helpers/actions.ts';
+
+test('a late AllSynced can pass the upgrade wait but a missing backup still fails', async (t) => {
+  const previous = { browser: globalThis.browser, driver: globalThis.driver, $: globalThis.$ };
+  t.after(() => {
+    Object.assign(globalThis, previous);
+  });
+  let readyAt = 120_000;
+  let elapsed = 0;
+  const clicks: string[] = [];
+  Object.assign(globalThis, {
+    driver: { isAndroid: true },
+    browser: {
+      pause: async () => {},
+      waitUntil: async (probe: () => Promise<boolean>) => assert.ok(await probe()),
+    },
+    $: (selector: string) => {
+      const id = selector.split('"')[1];
+      return {
+        isDisplayed: async () => id === 'HeaderMenu',
+        click: async () => clicks.push(id),
+        waitForDisplayed: async ({ timeout = 30_000 } = {}) => {
+          if (id !== 'AllSynced') return;
+          elapsed = Math.min(readyAt, elapsed + timeout);
+          if (elapsed < readyAt) throw new Error('AllSynced missing');
+        },
+      };
+    },
+  });
+  await assert.rejects(waitForBackup(), /AllSynced missing/);
+  assert.equal(elapsed, 90_000);
+  elapsed = 0;
+  await waitForBackup({ retryTimeoutMs: 270_000 });
+  assert.equal(elapsed, readyAt);
+  assert.equal(clicks.at(-1), 'DrawerWallet');
+  readyAt = Infinity;
+  elapsed = 0;
+  await assert.rejects(waitForBackup({ retryTimeoutMs: 270_000 }), /AllSynced missing/);
+  assert.equal(elapsed, 300_000);
+  assert.equal(clicks.at(-1), 'BackupSettings');
+});
 
 test('ordinary runs with a non-migration .env keep device diagnostics', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ordinary-wrapper-'));
