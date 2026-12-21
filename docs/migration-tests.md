@@ -46,7 +46,7 @@ Download RN sources with `python3 scripts/download-migration-app.py android rn v
 
 For RN iOS local runs, prepare each wallet on the dedicated Android emulator with `BACKEND=regtest MIGRATION_SETUP_WALLET=1 ANDROID_UDID="$MIGRATION_ANDROID_SERIAL" ANDROID_SERIAL="$MIGRATION_ANDROID_SERIAL" APPIUM_PORT=4725 ANDROID_SYSTEM_PORT=8205 npm run e2e:android -- --mochaOpts.grep '@migration_setup_standard'`. Load the resulting `artifacts/migration_setup_standard.env` into the environment before running the chosen RN iOS case. Treat these files as secrets and never print the seed in diagnostics. Use a fresh setup wallet for each case and retry.
 
-To run either Pubky case locally, use the native commands above with the corresponding Pubky tag and a supported source version in both the download and `PREVIOUS_NATIVE_VERSION`. Use a separate device for each simultaneous run.
+To run either Pubky case locally, use the native commands above with the corresponding Pubky tag and a supported source version in both the download and `PREVIOUS_NATIVE_VERSION`. Use a separate device for each simultaneous run. The Pubky upgrade never reveals the recovery phrase. The restore job keeps migration stage markers and omits video, screenshots, page source and raw device logs. Native migration sessions omit verbose driver logs because requests can contain recovery words.
 
 Funded native verification checks savings, zero spending balance, recovered activity and tags, and state after relaunch.
 

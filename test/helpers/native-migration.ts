@@ -15,6 +15,7 @@ import {
   tap,
   typeText,
   waitForBackup,
+  waitForDisplayedWithAnrRecovery,
   waitForWalletHome,
   waitForWalletHomeCondition,
 } from './actions';
@@ -91,6 +92,8 @@ export async function startNativeMigration(method: 'restore' | 'upgrade') {
     `→ Preparing native migration from ${process.env.PREVIOUS_NATIVE_VERSION ?? 'explicit source'}: ${path.resolve(source)}`
   );
   await reinstallAppFromPath(source, getAppId(), { strictKeychainReset: true });
+  // Cold launches of the archived app can exceed the normal 30s element wait.
+  await waitForDisplayedWithAnrRecovery('Continue', { timeout: 120_000 });
   await completeOnboarding();
 }
 
@@ -159,14 +162,15 @@ async function returnToWalletHome() {
   throw new Error('Could not return to the wallet home after tagging the migration deposit');
 }
 
-export async function installNativeMigrationTarget(method: 'restore' | 'upgrade', seed: string) {
+export async function installNativeMigrationTarget(method: 'restore' | 'upgrade', seed?: string) {
+  if (method === 'restore' && !seed) throw new Error('Missing native restore input');
   recordStage(method, 'installing-target');
   await driver.terminateApp(getAppId());
   if (method === 'restore') {
     await reinstallAppFromPath(getNativeAppPath(), getAppId(), { strictKeychainReset: true });
     // Require fresh onboarding: retained Keychain data must never satisfy a restore test.
-    await elementById('Continue').waitForDisplayed({ timeout: 60_000 });
-    await restoreWallet(seed, { reinstall: false });
+    await waitForDisplayedWithAnrRecovery('Continue', { timeout: 120_000 });
+    await restoreWallet(seed!, { reinstall: false });
   } else {
     await driver.installApp(getNativeAppPath());
     grantIOSCameraPermission();

@@ -51,9 +51,19 @@ describe('Native Pubky migration', function () {
         await verifyContactRowDisplayed(second.pubky);
         await verifyContactRowDisplayed(first.pubky);
 
-        const seed = await getSeed();
-        await waitForBackup();
-        await installNativeMigrationTarget(method, seed);
+        if (method === 'restore') {
+          // WebDriver errors around reveal and paste can include command arguments.
+          const seed = await getSeed().catch(() => {
+            throw new Error('Could not read the previous wallet recovery phrase');
+          });
+          await waitForBackup();
+          await installNativeMigrationTarget('restore', seed).catch(() => {
+            throw new Error('Clean installation or Pubky wallet restore failed');
+          });
+        } else {
+          await waitForBackup();
+          await installNativeMigrationTarget('upgrade');
+        }
         const phase = method === 'restore' ? 'wallet restoration' : 'app upgrade';
         await verifyMigratedProfile(phase, pubky, name);
 

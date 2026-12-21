@@ -15,6 +15,11 @@ fi
 
 mkdir -p "${ARTIFACTS_DIR}"
 
+# Recovery fields can appear in UiAutomator logcat and screen recordings.
+if [[ "$*" == *"@migration_native_pubky_restore"* ]]; then
+  exec npm run e2e:android -- "$@"
+fi
+
 APP_ID="${APP_ID_ANDROID:-to.bitkit.dev}"
 APP_LOGS_DIR="$ARTIFACTS_DIR/app-logs"
 

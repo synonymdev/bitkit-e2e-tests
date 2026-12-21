@@ -64,6 +64,11 @@ echo "[ci_run_ios] Using iOS Simulator UDID: ${SIMULATOR_UDID}" >&2
 echo "[ci_run_ios] Booted device info:" >&2
 xcrun simctl list devices available | awk -v id="$SIMULATOR_UDID" 'index($0, id) { print; exit }' >&2
 
+# The restore case records its own non-sensitive stage markers.
+if [[ "$*" == *"@migration_native_pubky_restore"* ]]; then
+  exec npm run e2e:ios -- "$@"
+fi
+
 # iOS Simulator logs
 LOGFILE_SYS="$ARTIFACTS_DIR/simulator.log"
 : > "$LOGFILE_SYS"

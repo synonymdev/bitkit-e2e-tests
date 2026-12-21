@@ -36,6 +36,27 @@ function fixture({ brokenMedia = false } = {}) {
   };
 }
 
+test('Pubky restore timeout never captures the recovery screen, source or error payload', async () => {
+  const f = fixture();
+  try {
+    const context = {
+      currentTest: { title: '@migration_native_pubky_restore - example' },
+      timeout: () => {},
+      test: { callback: (_error?: unknown) => {} },
+    };
+    await f.diagnostics.rootHooks.beforeEach.call(context);
+    f.diagnostics.beforeHook({}, context);
+    await f.diagnostics.beforeReset();
+    context.test.callback(new Error('synthetic recovery input'));
+    await f.diagnostics.rootHooks.afterEach.call(context);
+    assert.deepEqual(f.commands, []);
+    assert.deepEqual(f.snapshots, []);
+    assert.deepEqual(fs.readdirSync(f.root), []);
+  } finally {
+    f.clean();
+  }
+});
+
 test('beforeEach failure retains setup video, screen, source and logs without afterTest', async () => {
   const f = fixture();
   try {
