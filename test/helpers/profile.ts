@@ -506,7 +506,7 @@ export async function verifyMyProfileDetails(expected: ProfileDetails) {
 
 /** The public profile can be readable before its private session is ready. */
 export async function waitForAuthenticatedProfileReady(
-  phase: 'app restart' | 'wallet restoration',
+  phase: 'app restart' | 'wallet restoration' | 'app upgrade',
   {
     startedAt,
     record,
@@ -595,9 +595,15 @@ export async function createProfile({
 
   // Create Profile focuses the name field and keeps Continue behind the keyboard,
   // so CreateProfileSave is not displayed until the keyboard is dismissed.
-  await elementById('CreateProfileUsername').waitForDisplayed();
+  // Android checks for an existing remote profile before showing the form.
+  await elementById('CreateProfileUsername').waitForDisplayed({ timeout: 120_000 });
   await typeText('CreateProfileUsername', name);
-  await confirmInputOnKeyboard();
+  if (driver.isIOS && (await driver.isKeyboardShown())) {
+    // The form dismisses focus on tap. Return can leave Continue behind the keyboard.
+    await elementByText('YOUR PUBKY', 'exact').click();
+  } else {
+    await confirmInputOnKeyboard();
+  }
 
   const save = await elementById('CreateProfileSave');
   if (!(await save.isDisplayed().catch(() => false))) {

@@ -1,0 +1,66 @@
+import { getSeed, getUriFromQRCode, waitForBackup, waitForWalletHome } from '../helpers/actions';
+import { STAGING_TEST_CONTACTS } from '../helpers/fixtures';
+import { installNativeMigrationTarget, startNativeMigration } from '../helpers/native-migration';
+import { openProfile } from '../helpers/navigation';
+import {
+  addContact,
+  createProfile,
+  verifyContactRowDisplayed,
+  verifyProfileDetails,
+  verifyPubkyString,
+  waitForAuthenticatedProfileReady,
+} from '../helpers/profile';
+import { launchFreshApp } from '../helpers/setup';
+import { ciIt } from '../helpers/suite';
+
+const [first, second] = STAGING_TEST_CONTACTS;
+
+async function verifyMigratedProfile(
+  phase: 'app upgrade' | 'wallet restoration' | 'app restart',
+  pubky: string,
+  name: string
+) {
+  await waitForAuthenticatedProfileReady(phase, {
+    startedAt: performance.now(),
+    record: (event, details) => console.info('Pubky migration', event, details),
+  });
+  await openProfile();
+  const key = await getUriFromQRCode({ testId: 'ProfileQRCode' });
+  await expect(key.trim()).toBe(pubky.trim());
+  await verifyProfileDetails({ name, notes: '', links: [], tags: [] });
+  await verifyContactRowDisplayed(first.pubky);
+  await verifyContactRowDisplayed(second.pubky);
+  console.info(`Pubky migration verified after ${phase}`);
+}
+
+describe('Native Pubky migration', function () {
+  // Allow for two bounded private-session recovery checks and source setup.
+  this.timeout(30 * 60_000);
+
+  for (const method of ['restore', 'upgrade'] as const) {
+    ciIt(
+      `@migration_native_pubky_${method} - Pubky profile and contacts survive native ${method}`,
+      async () => {
+        await startNativeMigration(method);
+        const name = 'Migration Alice';
+        const { pubky } = await createProfile({ name });
+        await verifyPubkyString(pubky);
+        await addContact({ pubky: first.pubky, firstContact: true });
+        await verifyContactRowDisplayed(first.pubky);
+        await addContact({ pubky: second.pubky });
+        await verifyContactRowDisplayed(second.pubky);
+        await verifyContactRowDisplayed(first.pubky);
+
+        const seed = await getSeed();
+        await waitForBackup();
+        await installNativeMigrationTarget(method, seed);
+        const phase = method === 'restore' ? 'wallet restoration' : 'app upgrade';
+        await verifyMigratedProfile(phase, pubky, name);
+
+        await launchFreshApp();
+        await waitForWalletHome({ timeout: 180_000 });
+        await verifyMigratedProfile('app restart', pubky, name);
+      }
+    );
+  }
+});

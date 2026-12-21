@@ -73,10 +73,7 @@ export async function expectMigrationBalances(
 }
 
 /** Every invocation starts with a new wallet, including CI retries. */
-export async function prepareNativeMigrationWallet(
-  electrum: ElectrumClient,
-  method: 'restore' | 'upgrade'
-): Promise<NativeWallet> {
+export async function startNativeMigration(method: 'restore' | 'upgrade') {
   if (getBackend() !== 'regtest') {
     throw new Error('Native migration archives use regtest. Run with BACKEND=regtest.');
   }
@@ -95,6 +92,13 @@ export async function prepareNativeMigrationWallet(
   );
   await reinstallAppFromPath(source, getAppId(), { strictKeychainReset: true });
   await completeOnboarding();
+}
+
+export async function prepareNativeMigrationWallet(
+  electrum: ElectrumClient,
+  method: 'restore' | 'upgrade'
+): Promise<NativeWallet> {
+  await startNativeMigration(method);
   await receiveOnchainFunds({ sats: FUNDING_SATS, verifyBalances: true });
   await electrum.waitForSync();
 
