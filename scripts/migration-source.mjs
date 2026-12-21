@@ -5,4 +5,5 @@ import process from 'node:process';
 
 const fromWdio = createRequire(import.meta.resolve('@wdio/cli'));
 fromWdio('dotenv/config');
-process.stdout.write(process.env.PREVIOUS_NATIVE_APP_PATH ? 'present' : 'absent');
+// Keep the result independent of dotenv's optional stdout diagnostics.
+process.exitCode = process.env.PREVIOUS_NATIVE_APP_PATH ? 42 : 0;

@@ -20,7 +20,20 @@ mkdir -p "${ARTIFACTS_DIR}"
 
 # Recovery fields can appear in UiAutomator logcat and screen recordings.
 source ./scripts/migration-diagnostics.sh
+
+forward_android_fixture_ports() {
+  adb reverse tcp:60001 "tcp:${ELECTRUM_PORT:-60001}"
+  adb reverse "tcp:${LND_P2P_PORT:-9735}" "tcp:${LND_P2P_PORT:-9735}"
+  adb reverse tcp:30001 tcp:30001
+  adb reverse tcp:6288 tcp:6288
+  adb reverse tcp:21325 tcp:21325
+}
+
 if [[ "${MIGRATION_DIAGNOSTICS:-}" == private ]]; then
+  # A leftover migration source in .env must not disconnect local fixtures.
+  if [[ "${BACKEND:-local}" == local ]]; then
+    forward_android_fixture_ports
+  fi
   exec npm run e2e:android -- "$@"
 fi
 
@@ -69,20 +82,10 @@ trap cleanup EXIT INT TERM
 
 clear_app_logs
 
-# local/regtest helper ports
-if [[ "${BACKEND:-local}" != "mainnet" ]]; then
-  # regtest electrum port
-  adb reverse tcp:60001 "tcp:${ELECTRUM_PORT:-60001}"
-  # lnd port
-  adb reverse "tcp:${LND_P2P_PORT:-9735}" "tcp:${LND_P2P_PORT:-9735}"
-  # lnurl server port
-  adb reverse tcp:30001 tcp:30001
-  # homegate port
-  adb reverse tcp:6288 tcp:6288
-  # trezor bridge port
-  adb reverse tcp:21325 tcp:21325
+if [[ "${BACKEND:-local}" != mainnet ]]; then
+  forward_android_fixture_ports
 fi
-# show touches 
+# show touches
 adb shell settings put system show_touches 1
 
 # Pass everything through to WDIO/Mocha

@@ -7,7 +7,12 @@ unset MIGRATION_DIAGNOSTICS
 # environment before collectors start. Never source .env as shell code.
 native_source=present
 if [[ -z "${PREVIOUS_NATIVE_APP_PATH:-}" ]]; then
-  native_source=$(node "$(dirname "${BASH_SOURCE[0]}")/migration-source.mjs" "$@")
+  if node "$(dirname "${BASH_SOURCE[0]}")/migration-source.mjs" "$@" >/dev/null; then
+    native_source=absent
+  elif [[ $? -ne 42 ]]; then
+    echo "Could not determine whether native migration diagnostics are safe" >&2
+    return 1
+  fi
 fi
 if [[ "$native_source" != absent || "$*" == *migration-pubky* || "$*" == *migration_native_pubky* ]]; then
   export MIGRATION_DIAGNOSTICS=private

@@ -50,19 +50,21 @@ test('ordinary runs with a non-migration .env keep device diagnostics', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ordinary-wrapper-'));
   try {
     fs.writeFileSync(path.join(root, '.env'), 'BACKEND=regtest\n');
-    const result = spawnSync(
-      'bash',
-      [
-        '-euc',
-        'source "$0"; echo "${MIGRATION_DIAGNOSTICS:-ordinary}"',
-        path.resolve('scripts/migration-diagnostics.sh'),
-        '--mochaOpts.grep',
-        '@backup',
-      ],
-      { cwd: root, env: { PATH: process.env.PATH }, encoding: 'utf8' }
-    );
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), 'ordinary');
+    for (const verbose of [{}, { DOTENV_CONFIG_DEBUG: 'true' }, { DOTENV_CONFIG_QUIET: 'false' }]) {
+      const result = spawnSync(
+        'bash',
+        [
+          '-euc',
+          'source "$0"; echo "${MIGRATION_DIAGNOSTICS:-ordinary}"',
+          path.resolve('scripts/migration-diagnostics.sh'),
+          '--mochaOpts.grep',
+          '@backup',
+        ],
+        { cwd: root, env: { PATH: process.env.PATH, ...verbose }, encoding: 'utf8' }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), 'ordinary');
+    }
   } finally {
     fs.rmSync(root, { force: true, recursive: true });
   }
@@ -114,7 +116,10 @@ for (const platform of ['android', 'ios']) {
           'npm',
           '[[ . -ef "$FIXTURE_ROOT" ]] || exit 1; echo "$MIGRATION_DIAGNOSTICS $*"; exit 42'
         );
-        stub('adb', 'echo adb >> device-logs; exit 1');
+        stub(
+          'adb',
+          'if [[ "$1" == reverse ]]; then echo "$*" >> ports; exit 0; fi; echo adb >> device-logs; exit 1'
+        );
         stub(
           'xcrun',
           `case "$*" in
@@ -124,6 +129,7 @@ for (const platform of ['android', 'ios']) {
         );
         stub('python3', 'echo python >> device-logs; exit 1');
         for (const args of [
+          ['--mochaOpts.grep', '@lnurl_1'],
           ['--mochaOpts.grep', '@migration'],
           ['--mochaOpts.grep', '@migration_native'],
           ['--spec', './test/specs/migration-pubky.e2e.ts'],
@@ -137,6 +143,7 @@ for (const platform of ['android', 'ios']) {
             env: {
               PATH: root + ':' + process.env.PATH,
               FIXTURE_ROOT: root,
+              BACKEND: args.includes('@lnurl_1') ? 'local' : 'regtest',
               SIMULATOR_NAME: 'Fixture',
               PREVIOUS_NATIVE_APP_PATH: source === 'environment' ? 'fixture' : undefined,
               DOTENV_CONFIG_PATH: source === '.env.custom' ? source : undefined,
@@ -152,6 +159,13 @@ for (const platform of ['android', 'ios']) {
           assert.deepEqual(fs.readdirSync(path.join(root, 'artifacts')), []);
           assert.equal(fs.existsSync(path.join(root, 'device-logs')), false);
           assert.equal(fs.existsSync(path.join(cwd, 'device-logs')), false);
+          if (platform === 'android' && args.includes('@lnurl_1')) {
+            const ports = fs.readFileSync(path.join(root, 'ports'), 'utf8').trim().split('\n');
+            assert.deepEqual(
+              ports,
+              [60001, 9735, 30001, 6288, 21325].map((port) => `reverse tcp:${port} tcp:${port}`)
+            );
+          }
         }
       } finally {
         fs.rmSync(root, { force: true, recursive: true });
