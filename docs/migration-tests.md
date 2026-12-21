@@ -1,13 +1,16 @@
 # Migration tests
 
-The routine migration suite has four cases per platform. Every case starts with savings and spending:
+The routine migration suite runs six independent cases per platform with the current baseline.
 
 | Source                  | Restore into a clean installation | Install current app on top  |
 | ----------------------- | --------------------------------- | --------------------------- |
 | React Native 1.1.6      | `@migration_rn_restore`           | `@migration_rn_upgrade`     |
 | Previous native release | `@migration_native_restore`       | `@migration_native_upgrade` |
+| Previous native release with Pubky | `@migration_native_pubky_restore` | `@migration_native_pubky_upgrade` |
 
-All apps and tests use remote **regtest**. The native baseline is pinned per platform in `config/migration-baselines.json` (currently 3.0.1), not selected from GitHub's latest release. The app workflows retain nightly, manual, and release-PR triggers. Manual `previous_native_version` overrides the pinned tag. Routine runs do not prepare or run passphrase/legacy-address wallets.
+All apps and tests use remote **regtest**. The native baseline is pinned per platform in [migration-baselines.json](../config/migration-baselines.json). The app workflows retain nightly, manual, and release-PR triggers. Manual `previous_native_version` overrides the pinned tag. Routine runs do not prepare or run passphrase/legacy-address wallets.
+
+The Pubky cases run from 3.2.0 onward. Older source overrides retain the original four cases. Each Pubky attempt creates a fresh, unfunded profile on the source app, saves both staging contacts and waits for backup. On the target, it opens the authenticated edit form and checks the original public key, display name and both contact keys. It repeats these checks after relaunch. This requires staging Pubky signup and the two public contact fixtures. These checks cover profile continuity independently of the wallet balance jobs. They do not prove private payment list delivery or withdrawal.
 
 Archived 2.5.0 and 3.0.0 remain available as explicit `previous_native_version` overrides; advancing the default does not remove their artifacts or recorded checksums. Run different source versions sequentially on the same target branch to avoid workflow concurrency cancellation.
 
@@ -43,7 +46,11 @@ Download RN sources with `python3 scripts/download-migration-app.py android rn v
 
 For RN iOS local runs, prepare each wallet on the dedicated Android emulator with `BACKEND=regtest MIGRATION_SETUP_WALLET=1 ANDROID_UDID="$MIGRATION_ANDROID_SERIAL" ANDROID_SERIAL="$MIGRATION_ANDROID_SERIAL" APPIUM_PORT=4725 ANDROID_SYSTEM_PORT=8205 npm run e2e:android -- --mochaOpts.grep '@migration_setup_standard'`. Load the resulting `artifacts/migration_setup_standard.env` into the environment before running the chosen RN iOS case. Treat these files as secrets and never print the seed in diagnostics. Use a fresh setup wallet for each case and retry.
 
-Native verification checks separate savings and spending balances, recovered activity and tags, state after relaunch, and receipt of a small Lightning payment. The payment demonstrates incoming Lightning usability; it does not claim outbound payment coverage.
+To run either Pubky case locally, use the native commands above with the corresponding Pubky tag and a supported source version in both the download and `PREVIOUS_NATIVE_VERSION`. Use a separate device for each simultaneous run. The Pubky upgrade never reveals the recovery phrase. Native migration sessions omit verbose driver logs because requests can contain recovery words.
+
+Pubky restore and mixed native migration runs keep stage markers and omit video, screenshots, page source and raw device logs for the whole run. This also protects the screen after a failed restore. Direct native WDIO runs use the same defaults. The CI wrappers retain device diagnostics for an isolated Pubky upgrade or either isolated funded wallet job.
+
+Funded native verification checks savings, zero spending balance, recovered activity and tags, and state after relaunch.
 
 Source preparation verifies backup completion after funding and metadata changes. Native builds expose `AllSynced`; RN release builds require successful `Latest Backup` statuses for every expected category, including Tags and Connections when spending exists. RN checks these before exporting a wallet or installing the target.
 
@@ -53,7 +60,7 @@ Native and Android RN cases create new wallets inside every test attempt. iOS RN
 
 The `migration-env_${version}_${scenario}` artifact name is stable across workflow run attempts (`overwrite: true` on upload). That lets **Re-run failed jobs** reuse wallets from a prepare job that already passed, instead of looking for a missing `_2` / `_3` suffix. Trade-off: a failed consumer may already have written those seeds back to the backup server, so a re-run can see leftover backup state. Prefer **Re-run all jobs** when you need freshly prepared wallets and a clean backup. Within one run, each mocha attempt still loads only its own `wallet-attempt-N` env. Wallet artifacts have one-day retention.
 
-Set manual dispatch input `extended_rn=true` to add RN 1.1.6 passphrase (`@migration_3`) and legacy-address (`@migration_4`) cases. Locally set `MIGRATION_EXTENDED=true` and select the corresponding tag. These are retained targeted coverage, excluded from the four routine cases.
+Set manual dispatch input `extended_rn=true` to add RN 1.1.6 passphrase (`@migration_3`) and legacy-address (`@migration_4`) cases. Locally set `MIGRATION_EXTENDED=true` and select the corresponding tag. These are excluded from routine runs.
 
 The first two test failures allow retries; the third failure fails its job. The `migration-result` job requires every expected job to succeed, including setup and plan resolution. Skipped required jobs count as failure. Slack's overall migration result uses this gate. Source metadata and test diagnostics are uploaded even on success to preserve retry evidence.
 
@@ -63,7 +70,7 @@ The first two test failures allow retries; the third failure fails its job. The 
 2. Verify the archived APK and simulator zip install on CI devices, including Android package/signing compatibility and iOS simulator architecture/runtime compatibility.
 3. Update the relevant platform in `config/migration-baselines.json` to its exact release tag. Do not advance automatically when an archive is uploaded.
 4. Record the release asset SHA-256 digests in `config/migration-checksums.json`; the downloader verifies known checksums before installing/extracting. Overrides without a recorded checksum still log the calculated checksum.
-5. Run the four cases on that platform and review failures before merging the baseline update.
+5. Run all cases selected by the matrix on that platform and review failures before merging the baseline update.
 
 The downloader fails on missing/empty/malformed assets or checksum mismatches. Previous native apps live under `aut/previous-native/`, so the target cannot be overwritten. `artifacts/migration-source.json` records source URL/tag/checksum, target revision, and E2E revision. It contains no wallet seed.
 

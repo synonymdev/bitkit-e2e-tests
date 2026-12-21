@@ -26,6 +26,14 @@ def migration_plan(platform, override="", extended=False):
         {"name": f"native_{method}", "source": "native", "version": version, "grep": f"@migration_native_{method}"}
         for method in ("restore", "upgrade")
     ]
+    # 3.2.0 is the first archived baseline validated with this profile and contact flow.
+    # Keep manual runs from older releases on the original wallet scenarios.
+    if tuple(map(int, re.split(r"[-.]", version)[:3])) >= (3, 2, 0):
+        native += [
+            {"name": f"native_pubky_{method}", "source": "native", "version": version,
+             "grep": f"@migration_native_pubky_{method}"}
+            for method in ("restore", "upgrade")
+        ]
     return {"version": version, "rn": rn, "native": native, "all": rn + native}
 
 

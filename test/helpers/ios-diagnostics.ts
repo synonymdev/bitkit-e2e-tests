@@ -67,7 +67,7 @@ export function createIOSDiagnostics({
     active = { key, dir: path.join(root, `${name}-${Date.now()}-${++sequence}`), recording: false };
     failure = undefined;
     collecting = false;
-    if (recordVideo) {
+    if (recordVideo && !key.includes('@migration_native_pubky_restore')) {
       const started = await safe('start recording', () =>
         command('POST', 'appium/start_recording_screen', {
           options: {
@@ -83,7 +83,7 @@ export function createIOSDiagnostics({
     }
   };
   const capture = async (phase: string, error?: unknown) => {
-    if (!active) return;
+    if (!active || active.key.includes('@migration_native_pubky_restore')) return;
     const dir = path.join(active.dir, phase);
     await safe('create artifact directory', () => fs.mkdirSync(dir, { recursive: true }));
     const manifest: Record<string, unknown> = {
@@ -236,7 +236,7 @@ export function createIOSDiagnostics({
     afterHook: (_hook: TestDetails, context: HookContext, result: Result) =>
       remember(result, context),
     beforeReset: async () => {
-      if (!active) return;
+      if (!active || active.key.includes('@migration_native_pubky_restore')) return;
       await safe('logs before reinstall', () =>
         native(path.join(active!.dir, `before-reset-${Date.now()}`), true)
       );

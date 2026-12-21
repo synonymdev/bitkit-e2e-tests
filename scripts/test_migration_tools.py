@@ -27,22 +27,40 @@ class MigrationPlanTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "config").mkdir()
-        self.baselines = {"android": "2.8.1", "ios": "2.9.2"}
+        self.baselines = {"android": "3.2.0", "ios": "3.2.1"}
         (self.root / "config/migration-baselines.json").write_text(json.dumps(self.baselines))
         root_patch = patch.object(matrix, "ROOT", self.root)
         root_patch.start()
         self.addCleanup(root_patch.stop)
 
-    def test_routine_has_exactly_four_cases_and_one_rn_version(self):
+    def test_routine_has_separate_pubky_cases_on_both_platforms(self):
         for platform in ("android", "ios"):
             plan = matrix.migration_plan(platform)
             self.assertEqual([case["grep"] for case in plan["all"]], [
                 "@migration_rn_restore", "@migration_rn_upgrade",
                 "@migration_native_restore", "@migration_native_upgrade",
+                "@migration_native_pubky_restore", "@migration_native_pubky_upgrade",
             ])
+            self.assertEqual(len({case["name"] for case in plan["all"]}), 6)
+            for case in plan["native"]:
+                self.assertEqual(case["source"], "native")
+                self.assertEqual(case["grep"], "@migration_" + case["name"])
+                self.assertEqual(sum(case["grep"] in item["grep"] for item in plan["all"]), 1)
             self.assertEqual({case["version"] for case in plan["rn"]}, {"v1.1.6"})
             self.assertEqual(plan["version"], self.baselines[platform])
             self.assertEqual({case["version"] for case in plan["native"]}, {self.baselines[platform]})
+
+    def test_historical_overrides_keep_the_original_wallet_cases(self):
+        for version in ("2.5.0", "3.0.0", "3.1.1"):
+            plan = matrix.migration_plan("android", version)
+            self.assertEqual([case["name"] for case in plan["native"]], [
+                "native_restore", "native_upgrade",
+            ])
+
+    def test_newer_override_and_extended_rn_keep_pubky(self):
+        plan = matrix.migration_plan("ios", "3.10.0-rc1", True)
+        self.assertEqual(len(plan["all"]), 8)
+        self.assertEqual({case["version"] for case in plan["native"]}, {"3.10.0-rc1"})
 
     def test_override_and_extended_are_explicit(self):
         plan = matrix.migration_plan("ios", "2.4.0", True)

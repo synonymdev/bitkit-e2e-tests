@@ -535,8 +535,9 @@ export async function pasteIOSText(
         message.includes('exitcode 60') ||
         message.includes('pbcopy') ||
         message.includes('setPasteboard');
+      // The driver can include the pasted text in the error, including recovery words.
       console.warn(
-        `→ pasteIOSText setPasteboard attempt ${attempt}/${maxPasteboardAttempts} failed: ${message}`
+        `→ pasteIOSText setPasteboard attempt ${attempt}/${maxPasteboardAttempts} failed`
       );
       if (!isPbcopyFlake || attempt === maxPasteboardAttempts) {
         break;
@@ -551,6 +552,16 @@ export async function pasteIOSText(
     return;
   }
 
+  try {
+    await pasteFromIOSClipboard(testId, typeFallback);
+  } finally {
+    // Both wallet restore paths use this helper. Leave no recovery phrase
+    // behind, even if the input disappears or the Paste action times out.
+    await driver.execute('mobile: setPasteboard', { content: '', encoding: 'utf8' });
+  }
+}
+
+async function pasteFromIOSClipboard(testId: string, typeFallback: () => Promise<void>) {
   const el = await elementById(testId);
   await el.waitForDisplayed();
   await sleep(500); // Allow time for the element to settle
@@ -563,9 +574,8 @@ export async function pasteIOSText(
     await pasteButton.waitForDisplayed({ timeout: 5_000 });
     await pasteButton.click();
     await sleep(200); // Allow time for the paste action to propagate
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.warn(`→ pasteIOSText: Paste menu unavailable (${message}); typing instead`);
+  } catch {
+    console.warn('→ pasteIOSText: Paste menu unavailable, typing instead');
     await typeFallback();
   }
 }
@@ -2305,14 +2315,14 @@ export async function attemptRefreshOnHomeScreen() {
   await sleep(2000); // wait for the app to settle
 }
 
-export async function waitForBackup() {
+export async function waitForBackup({ retryTimeoutMs = 60_000 } = {}) {
   await openSettings('security');
   await tap('BackupSettings');
   try {
     await elementById('AllSynced').waitForDisplayed();
   } catch {
     console.info('waitForBackup: AllSynced not found, retrying...');
-    await elementById('AllSynced').waitForDisplayed({ timeout: 60_000 });
+    await elementById('AllSynced').waitForDisplayed({ timeout: retryTimeoutMs });
   }
   await doNavigationClose();
 }
