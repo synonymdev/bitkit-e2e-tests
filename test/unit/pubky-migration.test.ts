@@ -5,6 +5,28 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+test('ordinary runs with a non-migration .env keep device diagnostics', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ordinary-wrapper-'));
+  try {
+    fs.writeFileSync(path.join(root, '.env'), 'BACKEND=regtest\n');
+    const result = spawnSync(
+      'bash',
+      [
+        '-euc',
+        'source "$0"; echo "${MIGRATION_DIAGNOSTICS:-ordinary}"',
+        path.resolve('scripts/migration-diagnostics.sh'),
+        '--mochaOpts.grep',
+        '@backup',
+      ],
+      { cwd: root, env: { PATH: process.env.PATH }, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'ordinary');
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test('only an isolated native job outside Pubky restore can retain device logs', () => {
   const mode = (...args: string[]) => {
     const result = spawnSync(
@@ -30,47 +52,61 @@ test('only an isolated native job outside Pubky restore can retain device logs',
 });
 
 for (const platform of ['android', 'ios']) {
-  test(`mixed ${platform} migration selections skip raw device logs for the entire run`, () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'migration-wrapper-'));
-    try {
-      const stub = (name: string, script: string) =>
-        fs.writeFileSync(path.join(root, name), '#!/bin/bash\n' + script, { mode: 0o755 });
-      stub('npm', 'echo "$MIGRATION_DIAGNOSTICS $*"; exit 42');
-      stub('adb', 'echo adb >> device-logs; exit 1');
-      stub(
-        'xcrun',
-        `case "$*" in
+  for (const source of ['environment', '.env', '.env.custom']) {
+    test(`mixed ${platform} migrations from ${source} skip device logs for the entire run`, () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'migration-wrapper-'));
+      try {
+        if (source !== 'environment') {
+          fs.writeFileSync(
+            path.join(root, source),
+            'export PREVIOUS_NATIVE_APP_PATH="synthetic fixture"\n'
+          );
+        }
+        const stub = (name: string, script: string) =>
+          fs.writeFileSync(path.join(root, name), '#!/bin/bash\n' + script, { mode: 0o755 });
+        stub('npm', 'echo "$MIGRATION_DIAGNOSTICS $*"; exit 42');
+        stub('adb', 'echo adb >> device-logs; exit 1');
+        stub(
+          'xcrun',
+          `case "$*" in
         "simctl list devices "*) echo "    Fixture (test-id) (Booted)" ;;
         *) echo xcrun >> device-logs; exit 1 ;;
       esac`
-      );
-      stub('python3', 'echo python >> device-logs; exit 1');
-      for (const args of [
-        ['--spec', './test/specs/migration-pubky.e2e.ts'],
-        ['--mochaOpts.grep', '@migration_native_pubky'],
-        ['--mochaOpts.grep', '@migration_native_pubky_restore'],
-        ['--mochaOpts.grep', 'restore|upgrade'],
-        [],
-      ]) {
-        const run = spawnSync('bash', [path.resolve(`ci_run_${platform}.sh`), ...args], {
-          cwd: root,
-          env: {
-            PATH: root + ':' + process.env.PATH,
-            SIMULATOR_NAME: 'Fixture',
-            PREVIOUS_NATIVE_APP_PATH: 'fixture',
-          },
-          encoding: 'utf8',
-          timeout: 5000,
-        });
-        assert.equal(run.status, 42, run.stderr);
-        assert.equal(run.stdout.trim(), `private run e2e:${platform} -- ${args.join(' ')}`.trim());
-        assert.deepEqual(fs.readdirSync(path.join(root, 'artifacts')), []);
-        assert.equal(fs.existsSync(path.join(root, 'device-logs')), false);
+        );
+        stub('python3', 'echo python >> device-logs; exit 1');
+        for (const args of [
+          ['--mochaOpts.grep', '@migration'],
+          ['--mochaOpts.grep', '@migration_native'],
+          ['--spec', './test/specs/migration-pubky.e2e.ts'],
+          ['--mochaOpts.grep', '@migration_native_pubky'],
+          ['--mochaOpts.grep', '@migration_native_pubky_restore'],
+          ['--mochaOpts.grep', 'restore|upgrade'],
+          [],
+        ]) {
+          const run = spawnSync('bash', [path.resolve(`ci_run_${platform}.sh`), ...args], {
+            cwd: root,
+            env: {
+              PATH: root + ':' + process.env.PATH,
+              SIMULATOR_NAME: 'Fixture',
+              PREVIOUS_NATIVE_APP_PATH: source === 'environment' ? 'fixture' : undefined,
+              DOTENV_CONFIG_PATH: source === '.env.custom' ? source : undefined,
+            },
+            encoding: 'utf8',
+            timeout: 5000,
+          });
+          assert.equal(run.status, 42, run.stderr);
+          assert.equal(
+            run.stdout.trim(),
+            `private run e2e:${platform} -- ${args.join(' ')}`.trim()
+          );
+          assert.deepEqual(fs.readdirSync(path.join(root, 'artifacts')), []);
+          assert.equal(fs.existsSync(path.join(root, 'device-logs')), false);
+        }
+      } finally {
+        fs.rmSync(root, { force: true, recursive: true });
       }
-    } finally {
-      fs.rmSync(root, { force: true, recursive: true });
-    }
-  });
+    });
+  }
 
   test(`Pubky restore keeps ${platform} recovery inputs out of CI diagnostics`, () => {
     // Load the launcher and worker config with the same environment as an isolated job.

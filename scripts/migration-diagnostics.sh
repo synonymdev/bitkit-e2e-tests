@@ -3,7 +3,13 @@
 # as private unless the wrapper received exactly one known, isolated job.
 # A failed restore can leave recovery words on screen across test boundaries.
 unset MIGRATION_DIAGNOSTICS
-if [[ -n "${PREVIOUS_NATIVE_APP_PATH:-}" || "$*" == *migration-pubky* || "$*" == *migration_native_pubky* ]]; then
+# WDIO loads dotenv/config before the test config. Check the same effective
+# environment before collectors start. Never source .env as shell code.
+native_source=present
+if [[ -z "${PREVIOUS_NATIVE_APP_PATH:-}" ]]; then
+  native_source=$(node "$(dirname "${BASH_SOURCE[0]}")/migration-source.mjs" "$@")
+fi
+if [[ "$native_source" != absent || "$*" == *migration-pubky* || "$*" == *migration_native_pubky* ]]; then
   export MIGRATION_DIAGNOSTICS=private
   if [[ $# -eq 2 && "$1" == "--mochaOpts.grep" ]]; then
     case "$2" in
@@ -12,3 +18,4 @@ if [[ -n "${PREVIOUS_NATIVE_APP_PATH:-}" || "$*" == *migration-pubky* || "$*" ==
     esac
   fi
 fi
+unset native_source
