@@ -52,19 +52,27 @@ test('only an isolated native job outside Pubky restore can retain device logs',
 });
 
 for (const platform of ['android', 'ios']) {
-  for (const source of ['environment', '.env', '.env.custom']) {
+  for (const source of ['environment', '.env', '.env.custom', 'nested']) {
     test(`mixed ${platform} migrations from ${source} skip device logs for the entire run`, () => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), 'migration-wrapper-'));
       try {
+        const wrapper = `ci_run_${platform}.sh`;
+        fs.copyFileSync(path.resolve(wrapper), path.join(root, wrapper));
+        fs.symlinkSync(path.resolve('scripts'), path.join(root, 'scripts'), 'dir');
+        const cwd = source === 'nested' ? path.join(root, 'test') : root;
+        fs.mkdirSync(cwd, { recursive: true });
         if (source !== 'environment') {
           fs.writeFileSync(
-            path.join(root, source),
+            path.join(root, source === 'nested' ? '.env' : source),
             'export PREVIOUS_NATIVE_APP_PATH="synthetic fixture"\n'
           );
         }
         const stub = (name: string, script: string) =>
           fs.writeFileSync(path.join(root, name), '#!/bin/bash\n' + script, { mode: 0o755 });
-        stub('npm', 'echo "$MIGRATION_DIAGNOSTICS $*"; exit 42');
+        stub(
+          'npm',
+          '[[ . -ef "$FIXTURE_ROOT" ]] || exit 1; echo "$MIGRATION_DIAGNOSTICS $*"; exit 42'
+        );
         stub('adb', 'echo adb >> device-logs; exit 1');
         stub(
           'xcrun',
@@ -83,10 +91,11 @@ for (const platform of ['android', 'ios']) {
           ['--mochaOpts.grep', 'restore|upgrade'],
           [],
         ]) {
-          const run = spawnSync('bash', [path.resolve(`ci_run_${platform}.sh`), ...args], {
-            cwd: root,
+          const run = spawnSync('bash', [path.relative(cwd, path.join(root, wrapper)), ...args], {
+            cwd,
             env: {
               PATH: root + ':' + process.env.PATH,
+              FIXTURE_ROOT: root,
               SIMULATOR_NAME: 'Fixture',
               PREVIOUS_NATIVE_APP_PATH: source === 'environment' ? 'fixture' : undefined,
               DOTENV_CONFIG_PATH: source === '.env.custom' ? source : undefined,
@@ -101,6 +110,7 @@ for (const platform of ['android', 'ios']) {
           );
           assert.deepEqual(fs.readdirSync(path.join(root, 'artifacts')), []);
           assert.equal(fs.existsSync(path.join(root, 'device-logs')), false);
+          assert.equal(fs.existsSync(path.join(cwd, 'device-logs')), false);
         }
       } finally {
         fs.rmSync(root, { force: true, recursive: true });

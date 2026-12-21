@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# npm runs WDIO from the package root. Resolve .env there before collecting logs.
+CDPATH= cd -- "$(dirname "$0")"
+
 ATTEMPT_DIR=""
 if [[ -n "${ATTEMPT:-}" && "${ATTEMPT}" != "" ]]; then
   ATTEMPT_DIR="attempt-${ATTEMPT}"
@@ -16,7 +19,7 @@ fi
 mkdir -p "${ARTIFACTS_DIR}"
 
 # Recovery fields can appear in UiAutomator logcat and screen recordings.
-source "$(dirname "$0")/scripts/migration-diagnostics.sh"
+source ./scripts/migration-diagnostics.sh
 if [[ "${MIGRATION_DIAGNOSTICS:-}" == private ]]; then
   exec npm run e2e:android -- "$@"
 fi

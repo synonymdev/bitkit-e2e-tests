@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# npm runs WDIO from the package root. Resolve .env there before collecting logs.
+CDPATH= cd -- "$(dirname "$0")"
+
 # Similar to ci_run_android.sh but for iOS Simulator
 # - Captures iOS Simulator logs to artifacts
 # - Runs e2e iOS specs via npm run e2e:ios
@@ -65,7 +68,7 @@ echo "[ci_run_ios] Booted device info:" >&2
 xcrun simctl list devices available | awk -v id="$SIMULATOR_UDID" 'index($0, id) { print; exit }' >&2
 
 # The restore case records its own non-sensitive stage markers.
-source "$(dirname "$0")/scripts/migration-diagnostics.sh"
+source ./scripts/migration-diagnostics.sh
 if [[ "${MIGRATION_DIAGNOSTICS:-}" == private ]]; then
   exec npm run e2e:ios -- "$@"
 fi
