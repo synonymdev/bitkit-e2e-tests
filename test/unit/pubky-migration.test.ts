@@ -27,6 +27,21 @@ for (const platform of ['android', 'ios']) {
             await config.afterTest(test, {}, { error });
             global.driver = { isIOS: true, execute: async () => { throw error; } };
             await pasteIOSText('Word-0', payload, async () => {});
+            let clipboard = '';
+            global.driver.execute = async (command, { content }) => {
+              assert.equal(command, 'mobile: setPasteboard');
+              clipboard = content;
+            };
+            global.browser = { pause: async () => {} };
+            global.$ = () => ({
+              waitForDisplayed: async () => assert.equal(clipboard, payload),
+              click: async () => {},
+            });
+            await pasteIOSText('Word-0', payload);
+            assert.equal(clipboard, '');
+            global.$ = () => ({ waitForDisplayed: async () => { throw error; } });
+            await assert.rejects(pasteIOSText('Word-0', payload), error);
+            assert.equal(clipboard, '');
           })().catch(() => process.exit(1));
         `,
       ],

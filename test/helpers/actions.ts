@@ -552,6 +552,16 @@ export async function pasteIOSText(
     return;
   }
 
+  try {
+    await pasteFromIOSClipboard(testId, typeFallback);
+  } finally {
+    // Both wallet restore paths use this helper. Leave no recovery phrase
+    // behind, even if the input disappears or the Paste action times out.
+    await driver.execute('mobile: setPasteboard', { content: '', encoding: 'utf8' });
+  }
+}
+
+async function pasteFromIOSClipboard(testId: string, typeFallback: () => Promise<void>) {
   const el = await elementById(testId);
   await el.waitForDisplayed();
   await sleep(500); // Allow time for the element to settle

@@ -42,7 +42,7 @@ test('Pubky restore timeout never captures the recovery screen, source or error 
     const context = {
       currentTest: { title: '@migration_native_pubky_restore - example' },
       timeout: () => {},
-      test: { callback: (_error?: unknown) => {} },
+      test: { callback: (error?: unknown) => assert.ok(error instanceof Error) },
     };
     await f.diagnostics.rootHooks.beforeEach.call(context);
     f.diagnostics.beforeHook({}, context);
