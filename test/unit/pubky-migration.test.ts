@@ -1,8 +1,77 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+test('only an isolated native job outside Pubky restore can retain device logs', () => {
+  const mode = (...args: string[]) => {
+    const result = spawnSync(
+      'bash',
+      [
+        '-euc',
+        'source scripts/migration-diagnostics.sh; echo "$MIGRATION_DIAGNOSTICS"',
+        'bash',
+        ...args,
+      ],
+      { env: { ...process.env, PREVIOUS_NATIVE_APP_PATH: 'fixture' }, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  for (const tag of ['native_upgrade', 'native_restore', 'native_pubky_upgrade']) {
+    assert.equal(mode('--mochaOpts.grep', '@migration_' + tag), 'isolated');
+  }
+  assert.equal(
+    mode('--mochaOpts.grep', '@migration_native_pubky_upgrade', '--mochaOpts.invert'),
+    'private'
+  );
+});
 
 for (const platform of ['android', 'ios']) {
+  test(`mixed ${platform} migration selections skip raw device logs for the entire run`, () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'migration-wrapper-'));
+    try {
+      const stub = (name: string, script: string) =>
+        fs.writeFileSync(path.join(root, name), '#!/bin/bash\n' + script, { mode: 0o755 });
+      stub('npm', 'echo "$MIGRATION_DIAGNOSTICS $*"; exit 42');
+      stub('adb', 'echo adb >> device-logs; exit 1');
+      stub(
+        'xcrun',
+        `case "$*" in
+        "simctl list devices "*) echo "    Fixture (test-id) (Booted)" ;;
+        *) echo xcrun >> device-logs; exit 1 ;;
+      esac`
+      );
+      stub('python3', 'echo python >> device-logs; exit 1');
+      for (const args of [
+        ['--spec', './test/specs/migration-pubky.e2e.ts'],
+        ['--mochaOpts.grep', '@migration_native_pubky'],
+        ['--mochaOpts.grep', '@migration_native_pubky_restore'],
+        ['--mochaOpts.grep', 'restore|upgrade'],
+        [],
+      ]) {
+        const run = spawnSync('bash', [path.resolve(`ci_run_${platform}.sh`), ...args], {
+          cwd: root,
+          env: {
+            PATH: root + ':' + process.env.PATH,
+            SIMULATOR_NAME: 'Fixture',
+            PREVIOUS_NATIVE_APP_PATH: 'fixture',
+          },
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        assert.equal(run.status, 42, run.stderr);
+        assert.equal(run.stdout.trim(), `private run e2e:${platform} -- ${args.join(' ')}`.trim());
+        assert.deepEqual(fs.readdirSync(path.join(root, 'artifacts')), []);
+        assert.equal(fs.existsSync(path.join(root, 'device-logs')), false);
+      }
+    } finally {
+      fs.rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   test(`Pubky restore keeps ${platform} recovery inputs out of CI diagnostics`, () => {
     // Load the launcher and worker config with the same environment as an isolated job.
     const result = spawnSync(
@@ -25,6 +94,13 @@ for (const platform of ['android', 'ios']) {
             // No media commands should run, including on failure with forced capture.
             await config.beforeTest(test, {});
             await config.afterTest(test, {}, { error });
+            // A failed restore can leave the recovery screen visible to the next test.
+            const next = { title: '@migration_native_pubky_upgrade - example' };
+            assert.equal(config.mochaOpts.rootHooks, undefined);
+            config.beforeHook({}, {});
+            await config.beforeTest(next, {});
+            await config.afterTest(next, {}, { error });
+            config.afterHook({}, {}, { error });
             global.driver = { isIOS: true, execute: async () => { throw error; } };
             await pasteIOSText('Word-0', payload, async () => {});
             let clipboard = '';
@@ -52,6 +128,7 @@ for (const platform of ['android', 'ios']) {
           PLATFORM: platform,
           APPIUM_PORT: undefined,
           PREVIOUS_NATIVE_APP_PATH: 'fixture',
+          MIGRATION_DIAGNOSTICS: undefined,
           RECORD_VIDEO: 'true',
           SAVE_DIAGNOSTICS: 'true',
         },

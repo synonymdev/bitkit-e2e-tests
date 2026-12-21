@@ -8,7 +8,10 @@ const isAndroid = process.env.PLATFORM === 'android';
 const isIosCI = !isAndroid && process.env.CI === 'true';
 // Native migration can send a recovery phrase to Appium. Use a private WDIO
 // server instead of the iOS workflow's separately logged server on 4723.
-const nativeMigration = Boolean(process.env.PREVIOUS_NATIVE_APP_PATH);
+const nativeMigration =
+  Boolean(process.env.PREVIOUS_NATIVE_APP_PATH) || process.env.MIGRATION_DIAGNOSTICS === 'private';
+// Direct WDIO runs and mixed selections cannot guarantee isolation after a failed restore.
+const privateMigration = nativeMigration && process.env.MIGRATION_DIAGNOSTICS !== 'isolated';
 const appiumPort = Number(
   process.env.APPIUM_PORT ?? (nativeMigration && isIosCI ? '4725' : '4723')
 );
@@ -235,7 +238,7 @@ export const config: WebdriverIO.Config = {
   mochaOpts: {
     ui: 'bdd',
     timeout: 15 * 60 * 1000, // 15 minutes
-    ...(!isAndroid ? { rootHooks: iosDiagnostics.rootHooks } : {}),
+    ...(!isAndroid && !privateMigration ? { rootHooks: iosDiagnostics.rootHooks } : {}),
   },
 
   //
@@ -402,7 +405,7 @@ export const config: WebdriverIO.Config = {
     }
   },
   beforeTest: async function (test, context) {
-    if (test.title.includes('@migration_native_pubky_restore')) return;
+    if (privateMigration || test.title.includes('@migration_native_pubky_restore')) return;
     if (!isAndroid) {
       iosDiagnostics.beforeTest(test, context);
       console.log(`🧪 Start: ${test.parent} - ${test.title}`);
@@ -424,7 +427,7 @@ export const config: WebdriverIO.Config = {
   },
 
   afterTest: async function (test, context, { error }) {
-    if (test.title.includes('@migration_native_pubky_restore')) return;
+    if (privateMigration || test.title.includes('@migration_native_pubky_restore')) return;
     if (!isAndroid) return iosDiagnostics.afterTest({ error }, context);
     const saveDiagnostics = Boolean(error) || process.env.SAVE_DIAGNOSTICS === 'true';
 
@@ -458,9 +461,9 @@ export const config: WebdriverIO.Config = {
     }
   },
   beforeHook: function (hook, context) {
-    if (!isAndroid) iosDiagnostics.beforeHook(hook, context);
+    if (!isAndroid && !privateMigration) iosDiagnostics.beforeHook(hook, context);
   },
   afterHook: function (hook, context, result) {
-    if (!isAndroid) iosDiagnostics.afterHook(hook, context, result);
+    if (!isAndroid && !privateMigration) iosDiagnostics.afterHook(hook, context, result);
   },
 };
