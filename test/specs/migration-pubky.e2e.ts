@@ -51,19 +51,23 @@ describe('Native Pubky migration', function () {
         await verifyContactRowDisplayed(second.pubky);
         await verifyContactRowDisplayed(first.pubky);
 
+        // WebDriver errors around reveal and paste can include command arguments.
+        const seed =
+          method === 'restore'
+            ? await getSeed().catch(() => {
+                throw new Error('Could not read the previous wallet recovery phrase');
+              })
+            : undefined;
+
+        // Android 3.2.0 keeps scheduling wallet and settings backups after adding
+        // contacts. Allow five minutes total for every category to be synced at once.
+        await waitForBackup(driver.isAndroid ? { retryTimeoutMs: 270_000 } : undefined);
+
         if (method === 'restore') {
-          // WebDriver errors around reveal and paste can include command arguments.
-          const seed = await getSeed().catch(() => {
-            throw new Error('Could not read the previous wallet recovery phrase');
-          });
-          await waitForBackup();
           await installNativeMigrationTarget('restore', seed).catch(() => {
             throw new Error('Clean installation or Pubky wallet restore failed');
           });
         } else {
-          // Android 3.2.0 keeps scheduling wallet and settings backups after adding
-          // contacts. Allow five minutes total for every category to be synced at once.
-          await waitForBackup(driver.isAndroid ? { retryTimeoutMs: 270_000 } : undefined);
           await installNativeMigrationTarget('upgrade');
         }
         const phase = method === 'restore' ? 'wallet restoration' : 'app upgrade';
