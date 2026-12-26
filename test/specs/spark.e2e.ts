@@ -136,9 +136,11 @@ async function receiveSparkLightning(
   await expectFundedSparkWallet(amount);
 }
 
-async function createFixtureInvoice(): Promise<{ invoice: string; paymentHash: string }> {
+async function createFixtureInvoice(
+  sats = sendSats
+): Promise<{ invoice: string; paymentHash: string }> {
   const { invoice, payment_hash: paymentHash } = JSON.parse(
-    await sparkFixture('spark-invoice', String(sendSats))
+    await sparkFixture('spark-invoice', String(sats))
   );
   return { invoice, paymentHash };
 }
@@ -226,6 +228,27 @@ async function switchReviewToSavings() {
   if (driver.isAndroid) await selectSendFundingSource('Savings');
   else await tap('SendConfirmAssetButton');
   await expectTextWithin('SendConfirmAssetButton', 'SAVINGS');
+}
+
+/** Both apps drop a swipe while the mining fee loads. Wait until the fee row shows a settled fee. */
+async function waitForReviewMiningFee() {
+  const fee = driver.isAndroid
+    ? $('android=new UiSelector().textMatches(".+[(]₿.*[1-9].*[)]")')
+    : $(
+        '-ios predicate string:type == "XCUIElementTypeButton" AND label BEGINSWITH[c] "Speed and fee" AND label MATCHES ".*[1-9].*"'
+      );
+  let previous: string | undefined;
+  await browser.waitUntil(
+    async () => {
+      const current = (await fee.isDisplayed())
+        ? await (driver.isAndroid ? fee.getText() : fee.getAttribute('label'))
+        : undefined;
+      const settled = current !== undefined && current === previous;
+      previous = current;
+      return settled;
+    },
+    { timeout: 60_000, interval: 2_000, timeoutMsg: 'The mining fee did not load on the review' }
+  );
 }
 
 async function copySparkDepositAddress() {
@@ -660,18 +683,23 @@ describeSpark('Spark on local regtest', () => {
 
   ciIt('@spark_8 - Pay a unified recipient from Savings instead of Spark', async () => {
     const savingsSats = 100_000;
+    // Lightning does not pay here, so the Spark balance only has to cover the amount and its fee.
+    const sparkSats = 25_000;
+    // Large enough that the mining fee stays under half of it, and under half of Savings.
+    const amountSats = 20_000;
     await doNavigationClose();
-    await receiveSparkLightning(sendFundingSats);
+    await receiveSparkLightning(sparkSats);
     await fundSavings(savingsSats);
-    await expectSparkWalletBalances(savingsSats, sendFundingSats);
+    await expectSparkWalletBalances(savingsSats, sparkSats);
 
-    const { invoice } = await createFixtureInvoice();
+    const { invoice } = await createFixtureInvoice(amountSats);
     const recipient = await getExternalAddress();
     await enterGateAddress(
-      encode(recipient, { lightning: invoice, amount: sendSats / 100_000_000 })
+      encode(recipient, { lightning: invoice, amount: amountSats / 100_000_000 })
     );
     await switchReviewToSavings();
-    await expectTextWithin('ReviewAmount-primary', formatSats(sendSats));
+    await expectTextWithin('ReviewAmount-primary', formatSats(amountSats));
+    await waitForReviewMiningFee();
     await confirmGateAction({ anyVisible: [{ id: 'SendSuccess' }] });
     await tapAndExpect({ id: 'Close' }, { anyVisible: [{ id: 'TotalBalance-primary' }] });
 
@@ -681,9 +709,9 @@ describeSpark('Spark on local regtest', () => {
     );
     expect(payment.vout).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ scriptpubkey_address: recipient, value: sendSats }),
+        expect.objectContaining({ scriptpubkey_address: recipient, value: amountSats }),
       ])
     );
-    await expectSparkWalletBalances(savingsSats - sendSats - payment.fee, sendFundingSats);
+    await expectSparkWalletBalances(savingsSats - amountSats - payment.fee, sparkSats);
   });
 });
