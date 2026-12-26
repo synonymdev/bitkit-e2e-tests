@@ -1,5 +1,9 @@
 # Action/outcome iOS gate migration
 
+> Historical. The channel cases listed here (`lightning_1`, `send_3`, `multi_address_4`, `transfer_2`, and the
+> Lightning parts of `send_2` and `lnurl_1`) were removed with the apps' node screens. See `AGENTS.md` for the
+> current tags.
+
 Foundation #296 is merged into `main`. This branch migrates the existing thirteen
 active `@ios_gate` cases; it does not enable OCR or change the app.
 

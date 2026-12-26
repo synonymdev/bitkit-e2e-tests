@@ -41,7 +41,7 @@ To execute native E2E tests from an external orchestrator:
 
 ## Wallet setup and receive smoke
 
-The Wallet setup and receive shard (`@wallet_setup_receive_mainnet`) uses a fresh, empty wallet for each case. It verifies that Spark funding and manual Lightning setup are accessible, that mainnet Spark invoices can be opened and reopened, and that on-chain receiving remains available. It submits no payment, order, or channel request.
+The Wallet setup and receive shard (`@wallet_setup_receive_mainnet`) uses a fresh, empty wallet for each case. It verifies that Spark funding is accessible, that mainnet Spark invoices can be opened and reopened, and that on-chain receiving remains available. It submits no payment, order, or channel request.
 
 To run the wallet setup and receive shard locally with the current release APK in `aut/bitkit_e2e.apk`:
 
