@@ -1,7 +1,6 @@
 import {
   elementById,
   dragOnElement,
-  formatSats,
   handleAndroidAlert,
   withMoveToSparkIntroRecovery,
 } from './actions';
@@ -10,7 +9,6 @@ import {
   dismissKeyboardAndExpect,
   tapAndExpect,
   typeAndExpect,
-  waitAndExpect,
   type Outcome,
 } from './outcome';
 
@@ -20,7 +18,6 @@ const paymentDestination: Outcome = {
     { id: 'SendNumberField' },
     { id: 'ReviewAmount-primary' },
     { id: 'SendSuccess' },
-    { id: 'ConnectButton' },
     { id: 'WithdrawAmount-primary' },
     { id: 'LnurlAuthContinue' },
   ],
@@ -70,7 +67,11 @@ export async function continueGateRecipient(outcome: Outcome = paymentDestinatio
 
 export async function enterGateAddress(
   address: string,
-  { acceptCameraPermission = true, addressTimeout = 30_000 } = {}
+  {
+    acceptCameraPermission = true,
+    addressTimeout = 30_000,
+    outcome = paymentDestination,
+  }: { acceptCameraPermission?: boolean; addressTimeout?: number; outcome?: Outcome } = {}
 ) {
   const permission = 'com.android.permissioncontroller:id/permission_allow_one_time_button';
   await tapAndExpect(
@@ -86,10 +87,16 @@ export async function enterGateAddress(
     { verifyClear: true }
   );
   await dismissKeyboardAndExpect();
-  await continueGateRecipient();
+  await continueGateRecipient(outcome);
 }
 
-export async function enterGateScanPrompt(address: string, { acceptCameraPermission = true } = {}) {
+export async function enterGateScanPrompt(
+  address: string,
+  {
+    acceptCameraPermission = true,
+    outcome = paymentDestination,
+  }: { acceptCameraPermission?: boolean; outcome?: Outcome } = {}
+) {
   const permission = 'com.android.permissioncontroller:id/permission_allow_foreground_only_button';
   const scannerOpened = { anyVisible: [{ id: 'ScanPrompt' }] };
   if (driver.isIOS) {
@@ -117,27 +124,10 @@ export async function enterGateScanPrompt(address: string, { acceptCameraPermiss
   await tapAndExpect(
     { id: 'DialogConfirm' },
     {
-      ...paymentDestination,
+      ...outcome,
       all: [{ hidden: { id: 'QRInput' } }],
     }
   );
-}
-
-/** One digit per action, with readback before entering the next digit. */
-export async function enterGateAmount(amountSats: number, toast?: string) {
-  const digits = String(amountSats);
-  for (let index = 0; index < digits.length; index++) {
-    const lastRejected = Boolean(toast) && index === digits.length - 1;
-    const accepted = digits.slice(0, lastRejected ? index : index + 1);
-    await tapAndExpect(
-      { id: `N${digits[index]}` },
-      {
-        ...(lastRejected ? { appeared: [{ id: toast! }] } : {}),
-        all: [{ textWithin: { id: 'SendNumberField', text: formatSats(Number(accepted)) } }],
-      }
-    );
-  }
-  if (toast) await waitAndExpect({ all: [{ hidden: { id: toast } }] });
 }
 
 /** Commit the transaction once; a failed observation must never submit it again. */
@@ -148,11 +138,6 @@ export async function confirmGateAction(outcome: Outcome) {
     await elementById('GRAB').waitForDisplayed({ timeout: 30_000 });
     await withIosTransientFeedback(confirm);
   } else await confirm();
-}
-
-export async function rejectGateContinue(toast: string) {
-  await tapAndExpect({ id: 'ContinueAmount' }, { appeared: [{ id: toast }] });
-  await waitAndExpect({ all: [{ hidden: { id: toast } }] });
 }
 
 /** Observe the short auth confirmation before XCTest's post-click idle wait can outlive it. */

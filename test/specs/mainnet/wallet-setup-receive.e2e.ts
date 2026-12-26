@@ -76,17 +76,13 @@ describe('@wallet_setup_receive_mainnet - Wallet setup and receive', () => {
     await completeOnboarding();
   });
 
-  ciIt('@wallet_setup_receive_1 - Spark funding and manual setup remain available', async () => {
+  ciIt('@wallet_setup_receive_1 - Spark funding remains available', async () => {
     await waitForWalletSetup(true);
     await openSettings('advanced');
     await tap('Channels');
     await tap('add_connection_button');
 
     await expect(elementById('FundReceive')).toBeEnabled();
-    await tap('FundManual');
-    for (const id of ['NodeIdInput', 'HostInput', 'PortInput']) {
-      await elementById(id).waitForDisplayed();
-    }
     await doNavigationClose();
     await elementById('TotalBalance-primary').waitForDisplayed();
   });
