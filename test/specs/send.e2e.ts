@@ -14,6 +14,7 @@ import {
   elementById,
   elementByIdWithin,
   enterAmount,
+  expectSpendingBalance,
   expectTextWithin,
   receiveOnchainFunds,
   swipeFullScreen,
@@ -91,7 +92,7 @@ describe('@send - Send', () => {
     await tapAndExpect({ id: 'ContinueAmount' }, { anyVisible: [{ id: 'GRAB' }] });
     await expect(reviewAmount).toHaveText('10 000');
     await confirmSend(totalBalance, afterUnified);
-    await expectTextWithin('ActivitySpending', '0');
+    await expectSpendingBalance(0);
 
     // Three sends and the deposit
     await tapAndExpect({ id: 'ActivityShowAll' }, { all: [{ visible: { id: 'Activity-1' } }] });

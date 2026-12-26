@@ -115,7 +115,7 @@ To build from a worktree instead of `../bitkit-android` / `../bitkit-ios` (dirty
 
 ### Spark tests on local regtest
 
-The Spark spec uses the operators, Lightning node, and Bitcoin miner from `BITKIT_DOCKER_REVISION`. It covers receiving Lightning into Spark (`@spark_1`), sending Lightning from Spark (`@spark_2`), confirming an on-chain deposit (`@spark_3`), transfers in both directions (`@spark_4`, `@spark_5`), notes, tags and history after a restore (`@spark_6`), and unified and QuickPay payments (`@spark_7`). No other local spec pays over Lightning: the apps have no screen that opens a channel. Start the fixture before building either app so both builds embed its Spark settings.
+The Spark spec uses the operators, Lightning node, and Bitcoin miner from `BITKIT_DOCKER_REVISION`. It covers receiving Lightning into Spark (`@spark_1`), sending Lightning from Spark (`@spark_2`), confirming an on-chain deposit (`@spark_3`), transfers in both directions (`@spark_4`, `@spark_5`), notes, tags and history after a restore (`@spark_6`), unified and QuickPay payments (`@spark_7`), and paying from Savings instead (`@spark_8`). No other local spec pays over Lightning: the apps have no screen that opens a channel. Start the fixture before building either app so both builds embed its Spark settings.
 
 ```bash
 ./scripts/local-backend spark-up

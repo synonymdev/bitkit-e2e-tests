@@ -121,13 +121,18 @@ export async function enterGateScanPrompt(
   await tapAndExpect({ id: 'ScanPrompt' }, { anyVisible: [{ id: 'QRInput' }] });
   await typeAndExpect('QRInput', address, {}, { verifyClear: true });
   await dismissKeyboardAndExpect();
-  await tapAndExpect(
-    { id: 'DialogConfirm' },
-    {
-      ...outcome,
-      all: [{ hidden: { id: 'QRInput' } }],
-    }
-  );
+  const submit = () =>
+    tapAndExpect(
+      { id: 'DialogConfirm' },
+      {
+        ...outcome,
+        all: [...(outcome.all ?? []), { hidden: { id: 'QRInput' } }],
+      }
+    );
+  if (driver.isIOS && outcome.appeared?.length) {
+    await elementById('DialogConfirm').waitForDisplayed({ timeout: 30_000 });
+    await withIosTransientFeedback(submit);
+  } else await submit();
 }
 
 /** Commit the transaction once; a failed observation must never submit it again. */

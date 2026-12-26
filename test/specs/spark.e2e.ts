@@ -24,13 +24,14 @@ import {
   getSpendingBalance,
   handleOver50PercentAlert,
   restoreWallet,
+  selectSendFundingSource,
   swipeFullScreen,
   tap,
   tryDismissQuickPayIntroIfVisible,
   waitForBackup,
   waitForWalletHomeCondition,
 } from '../helpers/actions';
-import { enterGateAddress } from '../helpers/gate-actions';
+import { confirmGateAction, enterGateAddress } from '../helpers/gate-actions';
 import { doNavigationClose, openSettings } from '../helpers/navigation';
 import {
   tapAndExpect,
@@ -187,10 +188,13 @@ async function enableQuickPay() {
   await doNavigationClose();
 }
 
-/** The history @spark_6 leaves: a tagged send above a received payment with a note. */
+/**
+ * The history @spark_6 leaves: a tagged send above a received payment with a note.
+ * The row of a sent payment includes its fee, so both rows show the same amount.
+ */
 async function expectNotedHistory(note: string) {
   await expectTextWithin('ActivityShort-0', '-');
-  await expectTextWithin('ActivityShort-0', formatSats(sendSats));
+  await expectTextWithin('ActivityShort-0', formatSats(sendSats + sendFeeSats));
   await expectTextWithin('ActivityShort-1', '+');
   await expectTextWithin('ActivityShort-1', formatSats(sendFundingSats));
   await tapAndExpect(
@@ -198,6 +202,30 @@ async function expectNotedHistory(note: string) {
     { all: [{ textWithin: { id: 'InvoiceNote', text: note, strategy: 'contains' } }] }
   );
   await doNavigationClose();
+}
+
+/** Sends a confirmed deposit to Savings and returns its txid. Starts and ends on home. */
+async function fundSavings(sats: number): Promise<string> {
+  const savingsAddress = await getReceiveAddress('bitcoin');
+  await swipeFullScreen('down');
+  const txid = await sparkFixture('spark-fund', savingsAddress, String(sats));
+  await waitForSparkTransaction(txid, /^in the mempool$/);
+  await sparkFixture('spark-mine');
+  await waitForSparkTransaction(txid, /^confirmed at /);
+  await acknowledgeReceivedPayment({ timeout: 90_000 });
+  return txid;
+}
+
+/** Moves a payment under review from Spending to Savings: a menu on Android, a toggle on iOS. */
+async function switchReviewToSavings() {
+  await tapAndExpect(
+    { id: 'SendConfirmToggleDetails' },
+    { anyVisible: [{ id: 'SendConfirmAssetButton' }] }
+  );
+  await expectTextWithin('SendConfirmAssetButton', 'SPENDING');
+  if (driver.isAndroid) await selectSendFundingSource('Savings');
+  else await tap('SendConfirmAssetButton');
+  await expectTextWithin('SendConfirmAssetButton', 'SAVINGS');
 }
 
 async function copySparkDepositAddress() {
@@ -420,13 +448,7 @@ describeSpark('Spark on local regtest', () => {
     // The copy toast covers the drawer button.
     await elementByText('Copied To Clipboard').waitForDisplayed({ reverse: true, timeout: 10_000 });
     await doNavigationClose();
-    const savingsAddress = await getReceiveAddress('bitcoin');
-    await swipeFullScreen('down');
-    const fundingTxid = await sparkFixture('spark-fund', savingsAddress, String(fundingSats));
-    await waitForSparkTransaction(fundingTxid, /^in the mempool$/);
-    await sparkFixture('spark-mine');
-    await waitForSparkTransaction(fundingTxid, /^confirmed at /);
-    await acknowledgeReceivedPayment({ timeout: 90_000 });
+    const fundingTxid = await fundSavings(fundingSats);
     await expectSparkWalletBalances(fundingSats, 0);
 
     await tapAndExpect({ id: 'ActivitySavings' }, { anyVisible: [{ id: 'TransferToSpending' }] });
@@ -634,5 +656,34 @@ describeSpark('Spark on local regtest', () => {
     });
     await expectSparkSendSettled(quickPay.paymentHash);
     await expectFundedSparkWallet(0);
+  });
+
+  ciIt('@spark_8 - Pay a unified recipient from Savings instead of Spark', async () => {
+    const savingsSats = 100_000;
+    await doNavigationClose();
+    await receiveSparkLightning(sendFundingSats);
+    await fundSavings(savingsSats);
+    await expectSparkWalletBalances(savingsSats, sendFundingSats);
+
+    const { invoice } = await createFixtureInvoice();
+    const recipient = await getExternalAddress();
+    await enterGateAddress(
+      encode(recipient, { lightning: invoice, amount: sendSats / 100_000_000 })
+    );
+    await switchReviewToSavings();
+    await expectTextWithin('ReviewAmount-primary', formatSats(sendSats));
+    await confirmGateAction({ anyVisible: [{ id: 'SendSuccess' }] });
+    await tapAndExpect({ id: 'Close' }, { anyVisible: [{ id: 'TotalBalance-primary' }] });
+
+    const payment = await waitForSparkChainTransaction(
+      () => sparkChain<SparkTransaction[]>(`/address/${recipient}/txs/mempool`),
+      'the payment to the on-chain address'
+    );
+    expect(payment.vout).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scriptpubkey_address: recipient, value: sendSats }),
+      ])
+    );
+    await expectSparkWalletBalances(savingsSats - sendSats - payment.fee, sendFundingSats);
   });
 });
