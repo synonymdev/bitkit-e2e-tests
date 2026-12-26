@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { encode } from 'bip21';
 import {
   acknowledgeReceivedPayment,
+  addSendTag,
   completeOnboarding,
+  confirmInputOnKeyboard,
   dragOnElement,
   elementById,
   elementByText,
@@ -17,23 +20,38 @@ import {
   getClipboardPlaintext,
   getReceiveAddress,
   getSavingsBalance,
+  getSeed,
   getSpendingBalance,
   handleOver50PercentAlert,
+  restoreWallet,
+  selectSendFundingSource,
   swipeFullScreen,
   tap,
   tryDismissQuickPayIntroIfVisible,
+  waitForBackup,
   waitForWalletHomeCondition,
 } from '../helpers/actions';
-import { enterGateAddress } from '../helpers/gate-actions';
+import { confirmGateAction, enterGateAddress } from '../helpers/gate-actions';
 import { doNavigationClose, openSettings } from '../helpers/navigation';
-import { tapAndExpect, waitAndExpect } from '../helpers/outcome';
+import {
+  tapAndExpect,
+  tapStationaryAndExpect,
+  typeAndExpect,
+  waitAndExpect,
+} from '../helpers/outcome';
 import { editGateLightningInvoice } from '../helpers/receive-invoice';
+import { getExternalAddress } from '../helpers/regtest';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
 
 const runCommand = promisify(execFile);
 const describeSpark = process.env.BITKIT_LOCAL_SPARK === '1' ? describe : describe.skip;
 const lightningFundingSats = 10_000;
+// The pinned provider charges 2 sats plus 4,000 ppm and does not support wallet leaf swaps.
+// Fund the exact total so paying Alice does not require breaking a leaf to make change.
+const sendSats = 1_000;
+const sendFeeSats = 6;
+const sendFundingSats = sendSats + sendFeeSats;
 const sparkChainUrl = process.env.SPARK_LOCAL_CHAIN_URL ?? 'http://127.0.0.1:23090/api';
 
 type SparkTransaction = {
@@ -90,12 +108,24 @@ async function openSparkConnection() {
   }
 }
 
-async function receiveSparkLightning(amount = lightningFundingSats) {
+async function receiveSparkLightning(
+  amount = lightningFundingSats,
+  { note, tag }: { note?: string; tag?: string } = {}
+) {
   const originalInvoice = await getReceiveAddress('lightning');
   await editGateLightningInvoice();
   await tapAndExpect({ id: 'ReceiveNumberPadTextField' }, { anyVisible: [{ id: 'N1' }] });
   await enterAmount(amount);
   await tapAndExpect({ id: 'ReceiveNumberPadSubmit' }, { anyVisible: [{ id: 'ShowQrReceive' }] });
+  if (note) {
+    await typeAndExpect('ReceiveNote', note, {}, { verifyClear: true });
+    await confirmInputOnKeyboard();
+  }
+  if (tag) {
+    await tapAndExpect({ id: 'TagsAdd' }, { anyVisible: [{ id: 'TagInputReceive' }] });
+    await typeAndExpect('TagInputReceive', tag, {}, { verifyClear: true });
+    await tapAndExpect({ id: 'ReceiveTagsSubmit' }, { anyVisible: [{ id: 'ShowQrReceive' }] });
+  }
   await tapAndExpect({ id: 'ShowQrReceive' }, { anyVisible: [{ id: 'QRCode' }] });
   const invoice = await getAddressFromQRCode('lightning');
   expect(invoice).not.toBe(originalInvoice);
@@ -104,6 +134,121 @@ async function receiveSparkLightning(amount = lightningFundingSats) {
   await sparkFixture('spark-pay', invoice);
   await acknowledgeReceivedPayment({ timeout: 90_000 });
   await expectFundedSparkWallet(amount);
+}
+
+async function createFixtureInvoice(
+  sats = sendSats
+): Promise<{ invoice: string; paymentHash: string }> {
+  const { invoice, payment_hash: paymentHash } = JSON.parse(
+    await sparkFixture('spark-invoice', String(sats))
+  );
+  return { invoice, paymentHash };
+}
+
+async function confirmSparkSend(paymentHash: string) {
+  await dragOnElement('GRAB', 'right', 0.95);
+  await handleOver50PercentAlert();
+  await expectSparkSendSettled(paymentHash);
+}
+
+async function expectSparkSendSettled(paymentHash: string) {
+  await waitAndExpect({
+    anyVisible: [{ id: 'SendSuccess' }, { id: 'SendFailure' }],
+    timeout: 90_000,
+  });
+  await expect(elementById('SendSuccess')).toBeDisplayed();
+  await tapAndExpect({ id: 'Close' }, { anyVisible: [{ id: 'TotalBalance-primary' }] });
+
+  await browser.waitUntil(
+    async () => {
+      const payment = JSON.parse(await sparkFixture('spark-payment-details', paymentHash));
+      return (
+        payment.status === 'SUCCEEDED' &&
+        payment.direction === 'INBOUND' &&
+        Number(payment.amount_msat) === sendSats * 1_000
+      );
+    },
+    {
+      timeout: 60_000,
+      interval: 2_000,
+      timeoutMsg: 'The fixture recipient did not settle the Spark payment',
+    }
+  );
+}
+
+async function enableQuickPay() {
+  await openSettings();
+  // The intro opens first when its timed sheet has not shown on home yet.
+  await tapAndExpect(
+    { id: 'QuickpaySettings' },
+    { anyVisible: [{ id: 'QuickpayToggle' }, { id: 'QuickpayIntro-button' }] }
+  );
+  if (await elementById('QuickpayIntro-button').isDisplayed()) {
+    await tapAndExpect({ id: 'QuickpayIntro-button' }, { anyVisible: [{ id: 'QuickpayToggle' }] });
+  }
+  await tap('QuickpayToggle');
+  await doNavigationClose();
+}
+
+/**
+ * The history @spark_6 leaves: a tagged send above a received payment with a note.
+ * The row of a sent payment includes its fee, so both rows show the same amount.
+ */
+async function expectNotedHistory(note: string) {
+  await expectTextWithin('ActivityShort-0', '-');
+  await expectTextWithin('ActivityShort-0', formatSats(sendSats + sendFeeSats));
+  await expectTextWithin('ActivityShort-1', '+');
+  await expectTextWithin('ActivityShort-1', formatSats(sendFundingSats));
+  await tapAndExpect(
+    { id: 'ActivityShort-1' },
+    { all: [{ textWithin: { id: 'InvoiceNote', text: note, strategy: 'contains' } }] }
+  );
+  await doNavigationClose();
+}
+
+/** Sends a confirmed deposit to Savings and returns its txid. Starts and ends on home. */
+async function fundSavings(sats: number): Promise<string> {
+  const savingsAddress = await getReceiveAddress('bitcoin');
+  await swipeFullScreen('down');
+  const txid = await sparkFixture('spark-fund', savingsAddress, String(sats));
+  await waitForSparkTransaction(txid, /^in the mempool$/);
+  await sparkFixture('spark-mine');
+  await waitForSparkTransaction(txid, /^confirmed at /);
+  await acknowledgeReceivedPayment({ timeout: 90_000 });
+  return txid;
+}
+
+/** Moves a payment under review from Spending to Savings: a menu on Android, a toggle on iOS. */
+async function switchReviewToSavings() {
+  await tapAndExpect(
+    { id: 'SendConfirmToggleDetails' },
+    { anyVisible: [{ id: 'SendConfirmAssetButton' }] }
+  );
+  await expectTextWithin('SendConfirmAssetButton', 'SPENDING');
+  if (driver.isAndroid) await selectSendFundingSource('Savings');
+  else await tap('SendConfirmAssetButton');
+  await expectTextWithin('SendConfirmAssetButton', 'SAVINGS');
+}
+
+/** Both apps drop a swipe while the mining fee loads. Wait until the fee row shows a settled fee. */
+async function waitForReviewMiningFee() {
+  const fee = driver.isAndroid
+    ? $('android=new UiSelector().textMatches(".+[(]₿.*[1-9].*[)]")')
+    : $(
+        '-ios predicate string:type == "XCUIElementTypeButton" AND label BEGINSWITH[c] "Speed and fee" AND label MATCHES ".*[1-9].*"'
+      );
+  let previous: string | undefined;
+  await browser.waitUntil(
+    async () => {
+      const current = (await fee.isDisplayed())
+        ? await (driver.isAndroid ? fee.getText() : fee.getAttribute('label'))
+        : undefined;
+      const settled = current !== undefined && current === previous;
+      previous = current;
+      return settled;
+    },
+    { timeout: 60_000, interval: 2_000, timeoutMsg: 'The mining fee did not load on the review' }
+  );
 }
 
 async function copySparkDepositAddress() {
@@ -269,53 +414,23 @@ describeSpark('Spark on local regtest', () => {
   });
 
   ciIt('@spark_2 - Send a Lightning payment from Spark', async () => {
-    const sendSats = 1_000;
-    // The pinned provider charges 2 sats plus 4,000 ppm and does not support wallet leaf swaps.
-    // Fund the exact total so paying Alice does not require breaking a leaf to make change.
-    const expectedFeeSats = 6;
-    const fundingSats = sendSats + expectedFeeSats;
     await doNavigationClose();
-    await receiveSparkLightning(fundingSats);
+    await receiveSparkLightning(sendFundingSats);
 
-    const { invoice, payment_hash: paymentHash } = JSON.parse(
-      await sparkFixture('spark-invoice', String(sendSats))
-    );
+    const { invoice, paymentHash } = await createFixtureInvoice();
     await waitForSparkWalletHome(() => elementById('Send').isDisplayed());
     await enterGateAddress(invoice);
     await expectTextWithin('ReviewAmount-primary', formatSats(sendSats));
-    await dragOnElement('GRAB', 'right', 0.95);
-    await handleOver50PercentAlert();
-    await waitAndExpect({
-      anyVisible: [{ id: 'SendSuccess' }, { id: 'SendFailure' }],
-      timeout: 90_000,
-    });
-    await expect(elementById('SendSuccess')).toBeDisplayed();
-    await tapAndExpect({ id: 'Close' }, { anyVisible: [{ id: 'TotalBalance-primary' }] });
-
-    await browser.waitUntil(
-      async () => {
-        const payment = JSON.parse(await sparkFixture('spark-payment-details', paymentHash));
-        return (
-          payment.status === 'SUCCEEDED' &&
-          payment.direction === 'INBOUND' &&
-          Number(payment.amount_msat) === sendSats * 1_000
-        );
-      },
-      {
-        timeout: 60_000,
-        interval: 2_000,
-        timeoutMsg: 'The fixture recipient did not settle the Spark payment',
-      }
-    );
+    await confirmSparkSend(paymentHash);
 
     await expectTextWithin('ActivityShort-0', '-');
     await expectTextWithin('ActivityShort-0', 'Sent');
     await expectTextWithin('ActivityShort-1', '+');
-    await expectTextWithin('ActivityShort-1', formatSats(fundingSats));
+    await expectTextWithin('ActivityShort-1', formatSats(sendFundingSats));
     await expect(elementById('ActivityShort-2')).not.toExist();
     await tapAndExpect({ id: 'ActivityShort-0' }, { anyVisible: [{ id: 'ActivityAmount' }] });
     expect(await getAmountUnder('ActivityAmount')).toBe(sendSats);
-    expect(await getAmountUnder('ActivityFee')).toBe(expectedFeeSats);
+    expect(await getAmountUnder('ActivityFee')).toBe(sendFeeSats);
     await tapAndExpect({ id: 'NavigationBack' }, { anyVisible: [{ id: 'TotalBalance-primary' }] });
     await expectSpendingBalance(0);
     await expectSavingsBalance(0);
@@ -356,13 +471,7 @@ describeSpark('Spark on local regtest', () => {
     // The copy toast covers the drawer button.
     await elementByText('Copied To Clipboard').waitForDisplayed({ reverse: true, timeout: 10_000 });
     await doNavigationClose();
-    const savingsAddress = await getReceiveAddress('bitcoin');
-    await swipeFullScreen('down');
-    const fundingTxid = await sparkFixture('spark-fund', savingsAddress, String(fundingSats));
-    await waitForSparkTransaction(fundingTxid, /^in the mempool$/);
-    await sparkFixture('spark-mine');
-    await waitForSparkTransaction(fundingTxid, /^confirmed at /);
-    await acknowledgeReceivedPayment({ timeout: 90_000 });
+    const fundingTxid = await fundSavings(fundingSats);
     await expectSparkWalletBalances(fundingSats, 0);
 
     await tapAndExpect({ id: 'ActivitySavings' }, { anyVisible: [{ id: 'TransferToSpending' }] });
@@ -484,5 +593,125 @@ describeSpark('Spark on local regtest', () => {
       '//*[@resource-id="SparkWithdrawal"] | //XCUIElementTypeButton[@name="SparkWithdrawal"]'
     );
     expect(await withdrawals.length).toBe(1);
+  });
+
+  ciIt(
+    '@spark_6 - Keep notes, tags and history of Lightning payments after a restore',
+    async () => {
+      const note = 'note 111';
+      await doNavigationClose();
+      await receiveSparkLightning(sendFundingSats, { note, tag: 'rtag' });
+
+      const { invoice, paymentHash } = await createFixtureInvoice();
+      await waitForSparkWalletHome(() => elementById('Send').isDisplayed());
+      await enterGateAddress(invoice);
+      await expectTextWithin('ReviewAmount-primary', formatSats(sendSats));
+      await addSendTag('stag');
+      await confirmSparkSend(paymentHash);
+      await expectFundedSparkWallet(0);
+      await expectNotedHistory(note);
+
+      await tapAndExpect({ id: 'ActivityShowAll' }, { anyVisible: [{ id: 'Activity-1' }] });
+      await expectTextWithin('Activity-1', '-');
+      await expectTextWithin('Activity-2', '+');
+      for (const [tab, sign] of [
+        ['Tab-sent', '-'],
+        ['Tab-received', '+'],
+      ]) {
+        await tapAndExpect(
+          { id: tab },
+          { all: [{ textWithin: { id: 'Activity-1', text: sign, strategy: 'contains' } }] }
+        );
+        await elementById('Activity-2').waitForDisplayed({ reverse: true });
+      }
+      await tap('Tab-other');
+      await elementById('Activity-1').waitForDisplayed({ reverse: true });
+      await tap('Tab-all');
+      for (const [tag, sign] of [
+        ['rtag', '+'],
+        ['stag', '-'],
+      ]) {
+        await tap('TagsPrompt');
+        await tapStationaryAndExpect(
+          { id: `Tag-${tag}` },
+          { all: [{ textWithin: { id: 'Activity-1', text: sign, strategy: 'contains' } }] }
+        );
+        await elementById('Activity-2').waitForDisplayed({ reverse: true });
+        await tap(`Tag-${tag}-delete`);
+      }
+      await tap('NavigationBack');
+
+      const seed = await getSeed();
+      await waitForBackup();
+      await restoreWallet(seed);
+      await expectFundedSparkWallet(0);
+      await expectNotedHistory(note);
+    }
+  );
+
+  ciIt('@spark_7 - Pay a unified recipient and a QuickPay invoice from Spark', async () => {
+    await doNavigationClose();
+    await receiveSparkLightning(sendFundingSats);
+
+    const unified = await createFixtureInvoice();
+    await waitForSparkWalletHome(() => elementById('Send').isDisplayed());
+    await enterGateAddress(
+      encode(await getExternalAddress(), {
+        lightning: unified.invoice,
+        amount: sendSats / 100_000_000,
+      })
+    );
+    await expectTextWithin('ReviewAmount-primary', formatSats(sendSats));
+    await confirmSparkSend(unified.paymentHash);
+    await expectFundedSparkWallet(0);
+
+    await enableQuickPay();
+    await receiveSparkLightning(sendFundingSats);
+    const quickPay = await createFixtureInvoice();
+    await waitForSparkWalletHome(() => elementById('Send').isDisplayed());
+    // QuickPay sends without a review, so the result is the next stop.
+    await enterGateAddress(quickPay.invoice, {
+      acceptCameraPermission: false,
+      outcome: {
+        anyVisible: [{ id: 'SendSuccess' }, { id: 'SendFailure' }],
+        timeout: 90_000,
+      },
+    });
+    await expectSparkSendSettled(quickPay.paymentHash);
+    await expectFundedSparkWallet(0);
+  });
+
+  ciIt('@spark_8 - Pay a unified recipient from Savings instead of Spark', async () => {
+    const savingsSats = 100_000;
+    // Lightning does not pay here, so the Spark balance only has to cover the amount and its fee.
+    const sparkSats = 25_000;
+    // Large enough that the mining fee stays under half of it, and under half of Savings.
+    const amountSats = 20_000;
+    await doNavigationClose();
+    await receiveSparkLightning(sparkSats);
+    await fundSavings(savingsSats);
+    await expectSparkWalletBalances(savingsSats, sparkSats);
+
+    const { invoice } = await createFixtureInvoice(amountSats);
+    const recipient = await getExternalAddress();
+    await enterGateAddress(
+      encode(recipient, { lightning: invoice, amount: amountSats / 100_000_000 })
+    );
+    await switchReviewToSavings();
+    await expectTextWithin('ReviewAmount-primary', formatSats(amountSats));
+    await waitForReviewMiningFee();
+    await confirmGateAction({ anyVisible: [{ id: 'SendSuccess' }] });
+    await tapAndExpect({ id: 'Close' }, { anyVisible: [{ id: 'TotalBalance-primary' }] });
+
+    const payment = await waitForSparkChainTransaction(
+      () => sparkChain<SparkTransaction[]>(`/address/${recipient}/txs/mempool`),
+      'the payment to the on-chain address'
+    );
+    expect(payment.vout).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scriptpubkey_address: recipient, value: amountSats }),
+      ])
+    );
+    await expectSparkWalletBalances(savingsSats - amountSats - payment.fee, sparkSats);
   });
 });

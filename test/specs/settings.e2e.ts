@@ -11,7 +11,6 @@ import {
   elementsById,
   getReceiveAddress,
   handleAndroidAlert,
-  confirmInputOnKeyboard,
   multiTap,
   getAccessibleText,
   doNavigationClose,
@@ -23,7 +22,6 @@ import { electrumHost, electrumPort, getBackend } from '../helpers/constants';
 import { launchFreshApp, reinstallApp } from '../helpers/setup';
 import { ciIt } from '../helpers/suite';
 import { openSettings, openSupport } from '../helpers/navigation';
-import { applyRgsSetting } from '../helpers/rgs-settings';
 
 describe('@settings @ios_nightly - Settings', () => {
   before(async () => {
@@ -336,10 +334,11 @@ describe('@settings @ios_nightly - Settings', () => {
       await sleep(1000);
     });
 
-    ciIt('@settings_09 - Can open LN settings screens', async () => {
+    ciIt('@settings_09 - Can open Spending Balance settings', async () => {
       await openSettings('advanced');
-      await tap('LightningNodeInfo');
-      await elementById('LDKNodeID').waitForDisplayed();
+      await tap('Channels');
+      await elementById('SpendingSettings').waitForDisplayed();
+      await elementById('export_logs_button').waitForDisplayed();
       await tap('NavigationBack');
       await sleep(1000);
     });
@@ -440,38 +439,6 @@ describe('@settings @ios_nightly - Settings', () => {
       await sleep(1000);
     });
 
-    ciIt('@settings_11 - Can connect to different Rapid Gossip Sync Server', async () => {
-      await openSettings('advanced');
-      await tap('RGSServer');
-      await sleep(1000);
-
-      // add slash at the end
-      const rgsUrl = await (await elementById('ConnectedUrl')).getText();
-      console.info({ rgsUrl });
-      const newUrl = `${rgsUrl}/`;
-
-      // url should be updated
-      try {
-        await typeText('RGSUrl', newUrl);
-        await confirmInputOnKeyboard();
-        await elementById('ConnectToHost').waitForEnabled();
-      } catch {
-        console.info('→ [Settings] RGSUrl is not updated properly, trying again...');
-        await typeText('RGSUrl', newUrl);
-        await confirmInputOnKeyboard();
-        await elementById('ConnectToHost').waitForEnabled();
-      }
-      await applyRgsSetting('ConnectToHost');
-      const updatedUrl = await (await elementById('ConnectedUrl')).getText();
-      await expect(updatedUrl).toBe(newUrl);
-
-      // switch back to default
-      await applyRgsSetting('ResetToDefault');
-
-      const resetUrl = await (await elementById('ConnectedUrl')).getText();
-      await expect(resetUrl).toBe(rgsUrl);
-    });
-
     ciIt('@settings_12 - Can reset suggestions', async () => {
       await elementById('TotalBalance-primary').waitForDisplayed();
       await swipeFullScreen('up');
@@ -527,7 +494,6 @@ describe('@settings @ios_nightly - Settings', () => {
 
       await elementById('Status-internet').waitForDisplayed();
       await elementById('Status-electrum').waitForDisplayed();
-      await elementById('Status-lightning_node').waitForDisplayed();
       await elementById('Status-lightning_connection').waitForDisplayed();
       await elementById('Status-backup').waitForDisplayed();
 

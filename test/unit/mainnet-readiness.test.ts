@@ -48,11 +48,10 @@ function showAppStatus(t: TestContext, rows: Record<string, string>, { walletHom
   return { statusChecks, clicks };
 }
 
-test('Spark readiness proceeds when Electrum and the local node are unavailable', async (t) => {
+test('Spark readiness proceeds when Electrum is unavailable', async (t) => {
   const { statusChecks, clicks } = showAppStatus(t, {
     ...sparkRows,
     'Status-electrum': 'Could not connect to Electrum',
-    'Status-lightning_node': 'Could not initiate',
   });
   await waitForMainnetWalletReady({ logPrefix: 'Test', readiness: 'spark' });
   assert.deepEqual(
@@ -101,15 +100,14 @@ test('wallet setup still requires Electrum with optional Lightning checks disabl
   assert.ok(!clicks.includes('DrawerWallet'));
 });
 
-test('standard readiness can still require the local node and the Using Spark label', async (t) => {
+test('standard readiness can still require Electrum and the Using Spark label', async (t) => {
   const { statusChecks } = showAppStatus(t, {
     ...sparkRows,
     'Status-electrum': 'Connected',
-    'Status-lightning_node': 'Running',
   });
   await waitForMainnetWalletReady({ logPrefix: 'Test', lightningConnection: 'Using Spark' });
   assert.deepEqual(
     statusChecks.map(({ id }) => id),
-    ['Status-internet', 'Status-electrum', 'Status-lightning_node', 'Status-lightning_connection']
+    ['Status-internet', 'Status-electrum', 'Status-lightning_connection']
   );
 });

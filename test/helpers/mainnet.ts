@@ -48,11 +48,6 @@ export async function waitForMainnetWalletReady(
     await expectTextWithin('Status-electrum', 'Connected', { timeout: electrumTimeoutMs });
 
     if (includeLightningStatus) {
-      await expectTextWithin('Status-lightning_node', ['Running', 'Synced'], {
-        // iOS can expose the row title and status together in its accessibility label.
-        strategy: driver.isAndroid ? 'exact' : 'contains',
-        timeout: APP_STATUS_ROW_TIMEOUT_MS,
-      });
       await expectTextWithin('Status-lightning_connection', lightningConnection, {
         timeout: APP_STATUS_ROW_TIMEOUT_MS,
       });

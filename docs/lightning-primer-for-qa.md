@@ -15,7 +15,7 @@ The **chain::Watch** contract (simplified): durable storage must reflect **lates
 
 Since 3.2.0 the Spending balance lives on **Spark** (Breez SDK), not in channels. Spark is a shared off-chain wallet that its operators co-sign; it has no ChannelManager, ChannelMonitor or `update_id`, so the desync and stale-monitor issues below apply only to channels.
 
-- A wallet can hold both. Channels opened before 3.2.0, or by hand with Manual Setup, still run on LDK.
+- A wallet can hold both. Channels opened before 3.2.0, or by hand with Manual Setup, still run on LDK. Newer builds have no screen to open, list or close a channel; to test a wallet that has one, open it in 3.2.1 (`scripts/setup-external.sh`) and update.
 - Each payment picks one: the channels pay when their outbound limit covers the amount and the node runs, otherwise Spark pays. Receiving stays on the channels when their inbound covers the amount, otherwise the invoice is a Spark invoice.
 - **Transfer to Spending** deposits on-chain funds into Spark; **Transfer to Savings** withdraws Spark to an on-chain address.
 - An **emergency exit** moves the Spark balance on chain without the operators, using the exit data kept in the wallet's backup.

@@ -3,7 +3,6 @@ import { enterGateAddress, confirmGateAction } from '../helpers/gate-actions';
 import initElectrum from '../helpers/electrum';
 import { reinstallApp } from '../helpers/setup';
 import {
-  acknowledgeExternalSuccess,
   completeOnboarding,
   doNavigationClose,
   dragOnElement,
@@ -26,23 +25,11 @@ import {
   expectText,
   formatSats,
   elementByText,
-  waitForToast,
   enterAmount,
-  dismissChannelPaymentIntros,
-  getAmountUnder,
 } from '../helpers/actions';
 import { ciIt } from '../helpers/suite';
 import {
-  checkChannelStatus,
-  connectToLND,
-  getLDKNodeID,
-  setupLND,
-  waitForPeerConnection,
-} from '../helpers/lnd';
-import { lndConfig } from '../helpers/constants';
-import {
   ensureLocalFunds,
-  getBitcoinRpc,
   getExternalAddress,
   mineBlocks,
 } from '../helpers/regtest';
@@ -202,53 +189,6 @@ describe('@multi_address - Multi address', () => {
       await elementByText('Taproot').click();
       await elementByText('Change Addresses').click();
       await expectText(formatSats(remainingTotal));
-    }
-  );
-
-  ciIt(
-    '@multi_address_4 @ios_gate - Receive to each type, open external channel with max, keep Legacy untouched',
-    async () => {
-      const rpc = getBitcoinRpc();
-      const addressTypes: addressTypePreference[] = ['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'];
-      const satsPerAddressType = 25_000;
-      await switchAndFundEachAddressType({
-        addressTypes,
-        satsPerAddressType,
-        waitForSync: async () => {
-          await electrum?.waitForSync();
-        },
-      });
-
-      const { lnd, lndNodeID } = await setupLND(rpc, lndConfig);
-      await electrum?.waitForSync();
-      const ldkNodeId = await getLDKNodeID();
-      await connectToLND(lndNodeID, { navigationClose: false });
-      await waitForPeerConnection(lnd, ldkNodeId);
-      await tapAndExpect({ id: 'ExternalAmountMax' }, { all: [{ enabled: { id: 'ExternalAmountContinue', value: true } }] });
-
-      const channelSize = await getAmountUnder('ExternalAmountNumberField');
-      await tapAndExpect({ id: 'ExternalAmountContinue' }, { anyVisible: [{ id: 'GRAB' }] });
-
-      await confirmGateAction({ anyVisible: [{ id: 'ExternalSuccess' }] });
-      await acknowledgeExternalSuccess();
-
-      await mineBlocks(6);
-      await electrum?.waitForSync();
-      await waitForToast('SpendingBalanceReadyToast');
-
-      await dismissChannelPaymentIntros();
-
-      await checkChannelStatus({ size: formatSats(channelSize) });
-
-      // savings includes legacy; max channel funding may leave small taproot change
-      await expectSavingsBalance(satsPerAddressType, { condition: 'gte' });
-
-      await openSettings('advanced');
-      await tap('AddressViewer');
-
-      await elementByText('Legacy').click();
-      await expectText(formatSats(satsPerAddressType));
-      await doNavigationClose();
     }
   );
 });

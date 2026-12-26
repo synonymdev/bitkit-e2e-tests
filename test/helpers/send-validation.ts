@@ -9,7 +9,7 @@ import {
 import { getExternalAddress } from './regtest';
 import { continueGateRecipient } from './gate-actions';
 
-async function openManualRecipient() {
+export async function openManualRecipient() {
   const permission = 'com.android.permissioncontroller:id/permission_allow_foreground_only_button';
   await tapAndExpect(
     { id: 'Send' },
@@ -29,7 +29,7 @@ async function openManualRecipient() {
   );
 }
 
-async function rejectedRecipient(value: string, toast: ToastId, negativeControl = false) {
+export async function rejectedRecipient(value: string, toast: ToastId, negativeControl = false) {
   await typeAndExpect(
     'RecipientInput',
     value,

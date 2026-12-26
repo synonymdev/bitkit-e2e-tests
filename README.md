@@ -115,7 +115,7 @@ To build from a worktree instead of `../bitkit-android` / `../bitkit-ios` (dirty
 
 ### Spark tests on local regtest
 
-The Spark spec uses the operators, Lightning node, and Bitcoin miner from `BITKIT_DOCKER_REVISION`. It covers receiving Lightning into Spark (`@spark_1`), sending Lightning from Spark (`@spark_2`), and confirming an on-chain deposit (`@spark_3`). Start the fixture before building either app so both builds embed its Spark settings.
+The Spark spec uses the operators, Lightning node, and Bitcoin miner from `BITKIT_DOCKER_REVISION`. It covers receiving Lightning into Spark (`@spark_1`), sending Lightning from Spark (`@spark_2`), confirming an on-chain deposit (`@spark_3`), transfers in both directions (`@spark_4`, `@spark_5`), notes, tags and history after a restore (`@spark_6`), unified and QuickPay payments (`@spark_7`), and paying from Savings instead (`@spark_8`). No other local spec pays over Lightning: the apps have no screen that opens a channel. Start the fixture before building either app so both builds embed its Spark settings.
 
 ```bash
 ./scripts/local-backend spark-up
@@ -351,7 +351,7 @@ You can use Mocha’s `--grep` option to run only the tests that match a given t
 | Staging grep             | Specs                                                                                                                                    |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `@pubky_staging`         | Public-payments + pubky-profile (`@pubky` / `@paykit` / `@pubky_profile` kept for other greps)                                           |
-| `@ios_nightly`           | iOS-only shard for everything off Mini (`@settings`, `@onboarding`, `@backup`, `@receive`, `@onchain_1`/`_2`, `@send_1`, `@multi_address_1`, …). Does not queue the Mini. Local-LND specs (`@send_3`, `@multi_address_4`) stay on `@ios_gate`. |
+| `@ios_nightly`           | iOS-only shard for everything off Mini (`@settings`, `@onboarding`, `@backup`, `@receive`, `@onchain_1`/`_2`, `@send_1`, `@multi_address_1`, …). Does not queue the Mini. Local-LND specs (`@send_2`, `@lnurl_1`) stay on `@ios_gate`. |
 | `@hardware_wallet`       | Android staging only — do not add `@hardware_wallet_staging` (iOS Mini greps `@ios_gate` on this describe)                                |
 
 Bare `@staging` may still be present next to the `*_staging` tags. Migration (`@migration_*`) is a separate nightly / dispatch / `release-*` PR workflow. See AGENTS.md for the full matrix.

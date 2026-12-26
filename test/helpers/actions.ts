@@ -252,14 +252,6 @@ export async function expectTextWithin(
   }
 }
 
-export async function expectNoTextWithin(
-  ancestorId: string,
-  text: string,
-  { timeout = 30_000 }: { timeout?: number } = {}
-) {
-  await expectTextWithin(ancestorId, text, { visible: false, strategy: 'exact', timeout });
-}
-
 type Index = number | 'first' | 'last';
 /**
  * Get text from a descendant text element under a container.
@@ -1597,12 +1589,11 @@ export type ToastId =
   | 'AddressTypeSettingsUpdatedToast'
   | 'BoostSuccessToast'
   | 'BoostFailureToast'
+  | 'ConnectionUnsupportedToast'
   | 'LnurlPayAmountTooLowToast'
   | 'SpendingBalanceReadyToast'
   | 'BalanceUnitSwitchedToast'
   | 'BalanceHiddenToast'
-  | 'RgsUpdatedToast'
-  | 'RgsErrorToast'
   | 'ElectrumErrorToast'
   | 'ElectrumUpdatedToast'
   | 'PaymentFailedToast'
@@ -1736,15 +1727,6 @@ export async function acknowledgeReceivedPaymentIfPresent(): Promise<boolean> {
   }
 }
 
-/** Acknowledges the external success notification by tapping the button.
- */
-export async function acknowledgeExternalSuccess() {
-  await elementById('ExternalSuccess').waitForDisplayed();
-  await sleep(500);
-  await tap('ExternalSuccess-button');
-  await sleep(300);
-}
-
 /**
  * Dismisses the Background Payments timed sheet if it is present.
  *
@@ -1819,45 +1801,17 @@ async function isTestIdDisplayed(testId: string): Promise<boolean> {
     .catch(() => false);
 }
 
-/** The first Lightning balance can queue these Android sheets in either order. */
-export async function dismissChannelPaymentIntros() {
-  const trigger = { triggerTimedSheet: true };
-  if (driver.isAndroid) {
-    const background = 'BackgroundPaymentsIntro-later';
-    const quickPay = 'QuickpayIntro-button';
-    try {
-      await triggerTimedSheetUnlessPresent(background, true, quickPay);
-    } catch (error) {
-      // The sheet can cover HeaderMenu during the navigation tap itself.
-      if (!(await isTestIdDisplayed(quickPay)) && !(await isTestIdDisplayed(background))) throw error;
-    }
-    if (await tryDismissQuickPayIntroIfVisible()) {
-      await dismissBackgroundPaymentsTimedSheet(trigger);
-      return;
-    }
-    await dismissBackgroundPaymentsTimedSheet();
-  } else {
-    await dismissBackgroundPaymentsTimedSheet(trigger);
-  }
-  await dismissQuickPayIntro(trigger);
-}
-
 /**
  * Timed sheets can already cover home after a deposit or a previous dismiss.
  * Do not HeaderMenu-trigger over them; wait for HeaderMenu/TotalBalance first.
  */
 async function triggerTimedSheetUnlessPresent(
   sheetId: string,
-  triggerTimedSheet: boolean,
-  alternateId?: string
+  triggerTimedSheet: boolean
 ): Promise<void> {
-  const label = alternateId ? `${sheetId} or ${alternateId}` : sheetId;
-  const isPresent = () =>
-    alternateId
-      ? elementByAnyId([sheetId, alternateId]).isDisplayed().catch(() => false)
-      : isTestIdDisplayed(sheetId);
+  const isPresent = () => isTestIdDisplayed(sheetId);
   if (await isPresent()) {
-    console.info(`→ ${label} already visible, skipping HeaderMenu trigger`);
+    console.info(`→ ${sheetId} already visible, skipping HeaderMenu trigger`);
     return;
   }
   if (await dismissInterveningSheets(sheetId)) return;
@@ -1874,13 +1828,13 @@ async function triggerTimedSheetUnlessPresent(
       (await isTestIdDisplayed('TotalBalance')),
     {
       timeout: 45_000,
-      timeoutMsg: `${label} or home chrome (HeaderMenu/TotalBalance) not visible before timed-sheet trigger`,
+      timeoutMsg: `${sheetId} or home chrome (HeaderMenu/TotalBalance) not visible before timed-sheet trigger`,
     }
   );
 
   if (await dismissInterveningSheets(sheetId)) return;
   if (await isPresent()) {
-    console.info(`→ ${label} appeared while waiting, skipping HeaderMenu trigger`);
+    console.info(`→ ${sheetId} appeared while waiting, skipping HeaderMenu trigger`);
     return;
   }
 
@@ -1888,20 +1842,12 @@ async function triggerTimedSheetUnlessPresent(
   await sleep(700);
   if (await dismissInterveningSheets(sheetId)) return;
   if (await isPresent()) {
-    console.info(`→ ${label} appeared after settle, skipping HeaderMenu trigger`);
+    console.info(`→ ${sheetId} appeared after settle, skipping HeaderMenu trigger`);
     return;
   }
 
   if (!(await isTestIdDisplayed('HeaderMenu'))) {
-    if (alternateId) {
-      await browser.waitUntil(
-        async () => (await isPresent()) || (await isTestIdDisplayed('HeaderMenu')),
-        { timeout: 15_000 }
-      );
-      if (await isPresent()) return;
-    } else {
-      await elementById('HeaderMenu').waitForDisplayed({ timeout: 15_000 });
-    }
+    await elementById('HeaderMenu').waitForDisplayed({ timeout: 15_000 });
   }
 
   await doTriggerTimedSheet();
@@ -2306,13 +2252,6 @@ export async function enterAddressViaScanPrompt(
 
 export async function verifyAmountToSend(amount: number) {
   await expectTextWithin('SendNumberField', formatSats(amount));
-}
-
-export async function attemptRefreshOnHomeScreen() {
-  await swipeFullScreen('down');
-  await sleep(2000); // wait for the app to settle
-  await dragOnElement('ActivitySavings', 'down', 0.8);
-  await sleep(2000); // wait for the app to settle
 }
 
 export async function waitForBackup({ retryTimeoutMs = 60_000 } = {}) {

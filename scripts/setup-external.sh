@@ -91,7 +91,7 @@ echo "host: $HOST"
 echo "port: $PORT"
 echo "uri:  ${LND_NODE_ID}@${HOST}:${PORT}"
 echo
-echo "Manual app flow:"
+echo "Manual app flow (Bitkit 3.2.1 or earlier, newer builds have no Manual Setup):"
 echo "Settings -> Advanced -> Channels -> Add -> Manual"
 echo
 echo "lnd remains online after this script exits."
